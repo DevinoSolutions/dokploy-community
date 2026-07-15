@@ -35,6 +35,8 @@ vi.mock("@dokploy/server/db", () => {
 				},
 				domains: {
 					findMany: vi.fn().mockResolvedValue([]),
+				deployHook: {
+					findFirst: vi.fn(),
 				},
 				patch: {
 					findMany: vi.fn().mockResolvedValue([]),
