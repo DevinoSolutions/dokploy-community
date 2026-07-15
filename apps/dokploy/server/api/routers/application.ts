@@ -82,6 +82,33 @@ const RAILPACK_VERSIONS_CACHE_TTL = 1000 * 60 * 60 * 24;
 let railpackVersionsCache:
 	| { versions: string[]; fetchedAt: number }
 	| undefined;
+function resolveDockerProviderFields(
+	input: z.infer<typeof apiSaveDockerProvider>,
+) {
+	const base = {
+		dockerImage: input.dockerImage,
+		sourceType: "docker" as const,
+		applicationStatus: "idle" as const,
+	};
+
+	if (input.registryId && input.registryId !== "none") {
+		return {
+			...base,
+			registryId: input.registryId,
+			username: null,
+			password: null,
+			registryUrl: null,
+		};
+	}
+
+	return {
+		...base,
+		registryId: null,
+		username: input.username,
+		password: input.password,
+		registryUrl: input.registryUrl,
+	};
+}
 
 export const applicationRouter = createTRPCRouter({
 	create: protectedProcedure
@@ -541,6 +568,10 @@ export const applicationRouter = createTRPCRouter({
 				registryUrl: input.registryUrl,
 				isPreviewDeploymentsActive: false,
 			});
+			await updateApplication(
+				input.applicationId,
+				resolveDockerProviderFields(input),
+			);
 			const application = await findApplicationById(input.applicationId);
 			await audit(ctx, {
 				action: "update",
