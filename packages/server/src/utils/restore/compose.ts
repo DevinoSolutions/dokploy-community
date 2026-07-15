@@ -3,6 +3,7 @@ import type { Compose } from "@dokploy/server/services/compose";
 import type { Destination } from "@dokploy/server/services/destination";
 import type { z } from "zod";
 import { getRcloneCredentials, getRcloneDestination } from "../backups/utils";
+import { buildRcloneCommand, getRcloneS3Remote } from "../backups/utils";
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 import { getRestoreCommand } from "./utils";
 
@@ -27,9 +28,23 @@ export const restoreComposeBackup = async (
 		const bucketPath = getRcloneDestination(destination);
 		const backupPath = `${bucketPath}/${backupInput.backupFile}`;
 		let rcloneCommand = `rclone cat ${rcloneFlags.join(" ")} "${backupPath}" | gunzip`;
+		// Get rclone remote (decryption is handled transparently if encryption is enabled)
+		const { remote, envVars } = getRcloneS3Remote(destination);
+		const backupPath = `${remote}/${backupInput.backupFile}`;
 
+		let rcloneCommand: string;
 		if (backupInput.metadata?.mongo) {
-			rcloneCommand = `rclone copy ${rcloneFlags.join(" ")} "${backupPath}"`;
+			// Mongo uses rclone copy
+			rcloneCommand = buildRcloneCommand(
+				`rclone copy "${backupPath}"`,
+				envVars,
+			);
+		} else {
+			// With rclone crypt, decryption happens automatically when reading from the crypt remote
+			rcloneCommand = buildRcloneCommand(
+				`rclone cat "${backupPath}" | gunzip`,
+				envVars,
+			);
 		}
 
 		let credentials: DatabaseCredentials = {};

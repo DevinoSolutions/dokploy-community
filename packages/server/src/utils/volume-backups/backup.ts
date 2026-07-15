@@ -4,9 +4,11 @@ import { findComposeById } from "@dokploy/server/services/compose";
 import { findDestinationById } from "@dokploy/server/services/destination";
 import type { findVolumeBackupById } from "@dokploy/server/services/volume-backups";
 import {
+	buildRcloneCommand,
 	getBackupTimestamp,
 	getRcloneCredentials,
 	getRcloneDestination,
+	getRcloneS3Remote,
 	normalizeS3Path,
 } from "../backups/utils";
 
@@ -47,16 +49,23 @@ export const backupVolume = async (
 	const bucketDestination = `${effectivePrefix}${backupFileName}`;
 	const rcloneFlags = getS3Credentials(destination);
 	const rcloneDestination = `:s3:${destination.bucket}/${bucketDestination}`;
+
+	// Get rclone remote (encryption is handled transparently if enabled)
+	const { remote, envVars } = getRcloneS3Remote(destination);
+	const rcloneDestination = `${remote}/${bucketDestination}`;
 	const volumeBackupPath = path.join(VOLUME_BACKUPS_PATH, volumeBackup.appName);
 
-	const rcloneCommand = `rclone copyto ${rcloneFlags.join(" ")} "${volumeBackupPath}/${backupFileName}" "${rcloneDestination}"`;
+	const rcloneCommand = buildRcloneCommand(
+		`rclone copyto "${volumeBackupPath}/${backupFileName}" "${rcloneDestination}"`,
+		envVars,
+	);
 
 	const backupCommand = `
 	set -e
 	echo "Volume name: ${volumeName}"
 	echo "Backup file name: ${backupFileName}"
 	echo "Turning off volume backup: ${turnOff ? "Yes" : "No"}"
-	echo "Starting volume backup" 
+	echo "Starting volume backup"
 	echo "Dir: ${volumeBackupPath}"
     docker run --rm \
   -v ${volumeName}:/volume_data \

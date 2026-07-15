@@ -14,6 +14,8 @@ import { scheduledJobs, scheduleJob } from "node-schedule";
 import {
 	getRcloneCredentials,
 	getRcloneDestination,
+	buildRcloneCommand,
+	getRcloneS3Remote,
 	normalizeS3Path,
 } from "../backups/utils";
 import { sendVolumeBackupNotifications } from "../notifications/volume-backup";
@@ -97,8 +99,21 @@ const cleanupOldVolumeBackups = async (
 			: `${getVolumeServiceAppName(volumeBackup)}/`;
 		const backupFilesPath = `:s3:${destination.bucket}/${effectivePrefix}`;
 		const listCommand = `rclone lsf ${rcloneFlags.join(" ")} --include \"${volumeName}-*.tar\" ${backupFilesPath}`;
+		// Get rclone remote (encryption is handled transparently if enabled)
+		const { remote, envVars } = getRcloneS3Remote(destination);
+		const s3AppName = getVolumeServiceAppName(volumeBackup);
+		const backupFilesPath = `${remote}/${s3AppName}/${normalizeS3Path(prefix || "")}`;
+
+		// When using rclone crypt, filenames are automatically decrypted during listing
+		const listCommand = buildRcloneCommand(
+			`rclone lsf --include "${volumeName}-*.tar" "${backupFilesPath}"`,
+			envVars,
+		);
 		const sortAndPick = `sort -r | tail -n +$((${keepLatestCount}+1)) | xargs -I{}`;
-		const deleteCommand = `rclone delete ${rcloneFlags.join(" ")} ${backupFilesPath}{}`;
+		const deleteCommand = buildRcloneCommand(
+			`rclone delete "${backupFilesPath}{}"`,
+			envVars,
+		);
 		const fullCommand = `${listCommand} | ${sortAndPick} ${deleteCommand}`;
 
 		if (serverId) {

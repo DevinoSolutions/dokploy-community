@@ -21,6 +21,9 @@ import {
 	getRclonePathAndFlags,
 	getRcloneCredentials,
 	getRcloneDestination,
+	buildRcloneCommand,
+	getBackupTimestamp,
+	getRcloneS3Remote,
 	normalizeS3Path,
 } from "./utils";
 
@@ -58,6 +61,9 @@ export const runWebServerBackup = async (backup: BackupSchedule) => {
 		);
 		const s3Path = `${getRcloneDestination(destination)}/${backup.appName}/${normalizeS3Path(backup.prefix)}${backupFileName}`;
 		const s3Path = `:s3:${destination.bucket}/${normalizeS3Path(backup.prefix)}${backupFileName}`;
+		// Get rclone remote (encryption is handled transparently if enabled)
+		const { remote, envVars } = getRcloneS3Remote(destination);
+		const s3Path = `${remote}/${backup.appName}/${normalizeS3Path(backup.prefix)}${backupFileName}`;
 
 		try {
 			await execAsync(`mkdir -p ${tempDir}/filesystem`);
@@ -137,6 +143,12 @@ export const runWebServerBackup = async (backup: BackupSchedule) => {
 			await execAsync(uploadCommand);
 			writeStream.write(`Uploaded backup to ${destinationType} ✅\n`);
 			writeStream.write("Running command to upload backup to destination\n");
+			// Upload with rclone (encryption is handled transparently by the crypt remote if enabled)
+			const uploadCommand = buildRcloneCommand(
+				`rclone copyto "${zipPath}" "${s3Path}"`,
+				envVars,
+			);
+			writeStream.write("Running command to upload backup to S3\n");
 			await execAsync(uploadCommand);
 			writeStream.write("Uploaded backup to destination ✅\n");
 			writeStream.end();

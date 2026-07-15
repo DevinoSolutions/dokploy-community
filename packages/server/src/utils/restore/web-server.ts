@@ -8,6 +8,7 @@ import { getPublicIpWithFallback } from "@dokploy/server/wss/utils";
 import { getS3Credentials } from "../backups/utils";
 import { ExecError } from "../process/ExecError";
 import { getRcloneCredentials, getRcloneDestination } from "../backups/utils";
+import { buildRcloneCommand, getRcloneS3Remote } from "../backups/utils";
 import { execAsync } from "../process/execAsync";
 
 function assertWebServerBackupArchivePath(remoteRelativePath: string): void {
@@ -47,6 +48,9 @@ export const restoreWebServerBackup = async (
 		const rcloneFlags = getRcloneCredentials(destination);
 		const bucketPath = getRcloneDestination(destination);
 		const backupPath = `${bucketPath}/${backupFile}`;
+		// Get rclone remote (decryption is handled transparently if encryption is enabled)
+		const { remote, envVars } = getRcloneS3Remote(destination);
+		const backupPath = `${remote}/${backupFile}`;
 		const { BASE_PATH } = paths();
 
 		// Create a temporary directory outside of BASE_PATH
@@ -55,7 +59,7 @@ export const restoreWebServerBackup = async (
 
 		try {
 			emit("Starting restore...");
-			emit(`Backup path: ${backupPath}`);
+			emit(`Backup file: ${backupFile}`);
 			emit(`Temp directory: ${tempDir}`);
 
 			// Create temp directory
@@ -68,7 +72,13 @@ export const restoreWebServerBackup = async (
 			emit("Downloading backup from destination...");
 			await execAsync(
 				`rclone copyto ${rcloneFlags.join(" ")} ${JSON.stringify(backupPath)} ${JSON.stringify(localArchivePath)}`,
+			// Download backup from S3 (with rclone crypt, decryption happens automatically)
+			emit("Downloading backup from S3...");
+			const downloadCommand = buildRcloneCommand(
+				`rclone copyto "${backupPath}" "${tempDir}/${backupFile}"`,
+				envVars,
 			);
+			await execAsync(downloadCommand);
 
 			const archiveStat = await stat(localArchivePath);
 			if (!archiveStat.isFile()) {

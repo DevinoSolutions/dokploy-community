@@ -3,6 +3,7 @@ import type { Destination } from "@dokploy/server/services/destination";
 import type { Mariadb } from "@dokploy/server/services/mariadb";
 import type { z } from "zod";
 import { getRcloneCredentials, getRcloneDestination } from "../backups/utils";
+import { buildRcloneCommand, getRcloneS3Remote } from "../backups/utils";
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 import { getRestoreCommand } from "./utils";
 
@@ -18,8 +19,15 @@ export const restoreMariadbBackup = async (
 		const rcloneFlags = getRcloneCredentials(destination);
 		const bucketPath = getRcloneDestination(destination);
 		const backupPath = `${bucketPath}/${backupInput.backupFile}`;
+		// Get rclone remote (decryption is handled transparently if encryption is enabled)
+		const { remote, envVars } = getRcloneS3Remote(destination);
+		const backupPath = `${remote}/${backupInput.backupFile}`;
 
-		const rcloneCommand = `rclone cat ${rcloneFlags.join(" ")} "${backupPath}" | gunzip`;
+		// With rclone crypt, decryption happens automatically when reading from the crypt remote
+		const rcloneCommand = buildRcloneCommand(
+			`rclone cat "${backupPath}" | gunzip`,
+			envVars,
+		);
 
 		const command = getRestoreCommand({
 			appName,
@@ -31,6 +39,7 @@ export const restoreMariadbBackup = async (
 			type: "mariadb",
 			rcloneCommand,
 			restoreType: "database",
+			backupFile: backupInput.backupFile,
 		});
 
 		emit("Starting restore...");

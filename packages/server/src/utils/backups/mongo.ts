@@ -10,11 +10,13 @@ import { findProjectById } from "@dokploy/server/services/project";
 import { sendDatabaseBackupNotifications } from "../notifications/database-backup";
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 import {
+	buildRcloneCommand,
 	getBackupCommand,
 	getBackupTimestamp,
 	getRclonePathAndFlags,
 	getRcloneCredentials,
 	getRcloneDestination,
+	getRcloneS3Remote,
 	normalizeS3Path,
 } from "./utils";
 
@@ -37,6 +39,13 @@ export const runMongoBackup = async (mongo: Mongo, backup: BackupSchedule) => {
 		const rcloneFlags = getRcloneCredentials(destination);
 		const rcloneDestination = `${getRcloneDestination(destination)}/${bucketDestination}`;
 		const rcloneCommand = `rclone rcat ${rcloneFlags.join(" ")} "${rcloneDestination}"`;
+		// Get rclone remote (encryption is handled transparently if enabled)
+		const { remote, envVars } = getRcloneS3Remote(destination);
+		const rcloneDestination = `${remote}/${bucketDestination}`;
+		const rcloneCommand = buildRcloneCommand(
+			`rclone rcat "${rcloneDestination}"`,
+			envVars,
+		);
 
 		const backupCommand = getBackupCommand(
 			backup,
