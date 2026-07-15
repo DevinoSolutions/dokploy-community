@@ -13,6 +13,8 @@ import {
 	getBackupCommand,
 	getBackupTimestamp,
 	getRclonePathAndFlags,
+	getRcloneCredentials,
+	getRcloneDestination,
 	normalizeS3Path,
 } from "./utils";
 
@@ -33,6 +35,8 @@ export const runMySqlBackup = async (mysql: MySql, backup: BackupSchedule) => {
 	try {
 		const { flags: rcloneFlags, path: rcloneDestination } =
 			await getRclonePathAndFlags(destination, bucketDestination);
+		const rcloneFlags = getRcloneCredentials(destination);
+		const rcloneDestination = `${getRcloneDestination(destination)}/${bucketDestination}`;
 
 		const rcloneCommand = `rclone rcat ${rcloneFlags.join(" ")} "${rcloneDestination}"`;
 

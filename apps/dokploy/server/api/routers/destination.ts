@@ -9,6 +9,10 @@ import {
 	getRclonePathAndFlags,
 } from "@dokploy/server";
 import { db } from "@dokploy/server/db";
+import {
+	getRcloneDestination,
+	getRcloneTestFlags,
+} from "@dokploy/server/utils/backups/utils";
 import { TRPCError } from "@trpc/server";
 import { desc, eq } from "drizzle-orm";
 import { createTRPCRouter, withPermission } from "@/server/api/trpc";
@@ -48,15 +52,6 @@ export const destinationRouter = createTRPCRouter({
 	testConnection: withPermission("destination", "create")
 		.input(apiCreateDestination)
 		.mutation(async ({ input }) => {
-			const {
-				secretAccessKey,
-				bucket,
-				region,
-				endpoint,
-				accessKey,
-				provider,
-				additionalFlags,
-			} = input;
 			try {
 				const { flags: rcloneFlags, path: rcloneDestination } =
 					await getRclonePathAndFlags(
@@ -81,6 +76,8 @@ export const destinationRouter = createTRPCRouter({
 				if (additionalFlags?.length) {
 					rcloneFlags.push(...additionalFlags);
 				}
+				const rcloneFlags = getRcloneTestFlags(input);
+				const rcloneDestination = getRcloneDestination(input);
 				const rcloneCommand = `rclone ls ${rcloneFlags.join(" ")} "${rcloneDestination}"`;
 
 				if (IS_CLOUD && !input.serverId) {

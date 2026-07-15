@@ -7,6 +7,7 @@ import { updateWebServerSettings } from "@dokploy/server/services/web-server-set
 import { getPublicIpWithFallback } from "@dokploy/server/wss/utils";
 import { getS3Credentials } from "../backups/utils";
 import { ExecError } from "../process/ExecError";
+import { getRcloneCredentials, getRcloneDestination } from "../backups/utils";
 import { execAsync } from "../process/execAsync";
 
 function assertWebServerBackupArchivePath(remoteRelativePath: string): void {
@@ -43,6 +44,8 @@ export const restoreWebServerBackup = async (
 
 		const rcloneFlags = getS3Credentials(destination);
 		const bucketPath = `:s3:${destination.bucket}`;
+		const rcloneFlags = getRcloneCredentials(destination);
+		const bucketPath = getRcloneDestination(destination);
 		const backupPath = `${bucketPath}/${backupFile}`;
 		const { BASE_PATH } = paths();
 
@@ -62,7 +65,7 @@ export const restoreWebServerBackup = async (
 			await mkdir(dirname(localArchivePath), { recursive: true });
 
 			// Download backup from S3
-			emit("Downloading backup from S3...");
+			emit("Downloading backup from destination...");
 			await execAsync(
 				`rclone copyto ${rcloneFlags.join(" ")} ${JSON.stringify(backupPath)} ${JSON.stringify(localArchivePath)}`,
 			);

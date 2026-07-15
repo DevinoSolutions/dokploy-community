@@ -14,6 +14,8 @@ import { execAsync, execAsyncRemote } from "../process/execAsync";
 import { redactRcloneCredentials } from "./redact";
 import {
 	getRclonePathAndFlags,
+	getRcloneCredentials,
+	getRcloneDestination,
 	normalizeS3Path,
 	scheduleBackup,
 } from "./utils";
@@ -144,6 +146,9 @@ export const keepLatestNBackups = async (
 				destination,
 				`${appName}/${normalizeS3Path(backup.prefix)}`,
 			);
+		const rcloneFlags = getRcloneCredentials(destination);
+		const appName = getServiceAppName(backup);
+		const backupFilesPath = `${getRcloneDestination(destination)}/${appName}/${normalizeS3Path(backup.prefix)}`;
 
 		// --include "*.bson.gz" or "*.sql.gz" or "*.zip" ensures nothing else other than the dokploy backup files are touched by rclone
 		const rcloneList = `rclone lsf ${rcloneFlags.join(" ")} --include "*${backup.databaseType === "web-server" ? ".zip" : ".{sql.gz,bson.gz}"}" "${backupFilesPath}"`;

@@ -19,6 +19,8 @@ import { redactRcloneCredentials } from "./redact";
 import {
 	getBackupTimestamp,
 	getRclonePathAndFlags,
+	getRcloneCredentials,
+	getRcloneDestination,
 	normalizeS3Path,
 } from "./utils";
 
@@ -45,6 +47,7 @@ export const runWebServerBackup = async (backup: BackupSchedule) => {
 	let computedBackupSize: number | undefined;
 	try {
 		const destination = await findDestinationById(backup.destinationId);
+		const rcloneFlags = getRcloneCredentials(destination);
 		const timestamp = getBackupTimestamp();
 		const { BASE_PATH } = paths();
 		const tempDir = await mkdtemp(join(tmpdir(), "dokploy-backup-"));
@@ -53,6 +56,7 @@ export const runWebServerBackup = async (backup: BackupSchedule) => {
 			destination,
 			`${backup.appName}/${normalizeS3Path(backup.prefix)}${backupFileName}`,
 		);
+		const s3Path = `${getRcloneDestination(destination)}/${backup.appName}/${normalizeS3Path(backup.prefix)}${backupFileName}`;
 
 		try {
 			await execAsync(`mkdir -p ${tempDir}/filesystem`);
@@ -131,6 +135,9 @@ export const runWebServerBackup = async (backup: BackupSchedule) => {
 			);
 			await execAsync(uploadCommand);
 			writeStream.write(`Uploaded backup to ${destinationType} ✅\n`);
+			writeStream.write("Running command to upload backup to destination\n");
+			await execAsync(uploadCommand);
+			writeStream.write("Uploaded backup to destination ✅\n");
 			writeStream.end();
 			await sendDokployBackupNotifications({
 				type: "success",
