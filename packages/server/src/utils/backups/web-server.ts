@@ -57,6 +57,7 @@ export const runWebServerBackup = async (backup: BackupSchedule) => {
 			`${backup.appName}/${normalizeS3Path(backup.prefix)}${backupFileName}`,
 		);
 		const s3Path = `${getRcloneDestination(destination)}/${backup.appName}/${normalizeS3Path(backup.prefix)}${backupFileName}`;
+		const s3Path = `:s3:${destination.bucket}/${normalizeS3Path(backup.prefix)}${backupFileName}`;
 
 		try {
 			await execAsync(`mkdir -p ${tempDir}/filesystem`);
