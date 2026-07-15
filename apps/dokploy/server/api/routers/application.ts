@@ -568,12 +568,23 @@ export const applicationRouter = createTRPCRouter({
 			});
 			await updateApplication(input.applicationId, {
 				dockerImage: input.dockerImage,
-				username: input.username,
-				password: input.password,
 				sourceType: "docker",
 				applicationStatus: "idle",
 				registryUrl: input.registryUrl,
 				isPreviewDeploymentsActive: false,
+				...(input.registryId
+					? {
+							registryId: input.registryId,
+							username: null,
+							password: null,
+							registryUrl: null,
+						}
+					: {
+							registryId: null,
+							username: input.username,
+							password: input.password,
+							registryUrl: input.registryUrl,
+						}),
 			});
 			await updateApplication(
 				input.applicationId,
