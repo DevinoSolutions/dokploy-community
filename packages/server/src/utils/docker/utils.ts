@@ -1001,7 +1001,10 @@ export const waitForSwarmServiceStable = async (
 	while (Date.now() < deadline) {
 		try {
 			const tasks = await remoteDocker.listTasks({
-				filters: JSON.stringify({ service: [appName] }),
+				filters: JSON.stringify({
+					service: [appName],
+					"desired-state": ["running"],
+				}),
 			});
 
 			const sorted = [...tasks].sort((a, b) => {
