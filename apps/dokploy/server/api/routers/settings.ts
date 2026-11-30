@@ -82,11 +82,6 @@ import {
 	removeWatchdogExclusion,
 } from "@dokploy/server/services/web-server-settings";
 import {
-	invalidTraefikPath,
-	isInsideDirectory,
-	realpathAllowingMissingSync,
-} from "@dokploy/server/utils/traefik/confine";
-import {
 	apiAddDeploymentWatchdogExclusion,
 	apiRemoveDeploymentWatchdogExclusion,
 	apiUpdateDeploymentWatchdog,
@@ -110,6 +105,11 @@ import {
 	isDokployUpdateTarget,
 	parseDokployUpdateTarget,
 } from "@dokploy/server/utils/dokploy-update-target";
+import {
+	invalidTraefikPath,
+	isInsideDirectory,
+	realpathAllowingMissingSync,
+} from "@dokploy/server/utils/traefik/confine";
 import { generateOpenApiDocument } from "@dokploy/trpc-openapi";
 import { TRPCError } from "@trpc/server";
 import { eq, sql } from "drizzle-orm";
@@ -1616,6 +1616,7 @@ export const settingsRouter = createTRPCRouter({
 					"licenseKey",
 					"organization",
 					"previewDeployment",
+					"sandbox",
 				],
 			});
 

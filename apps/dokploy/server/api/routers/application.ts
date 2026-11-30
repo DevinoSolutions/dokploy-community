@@ -1,8 +1,10 @@
 import {
 	assertCanUseServiceGitProviders,
 	assertNetworkIdsAttachableToResource,
+	assertPreviewMatchesAuthSettings,
 	// build-policy hook: required-checks support check at the API boundary.
 	assertRequiredChecksSupportedForUpdate,
+	assertServiceCredentialAccess,
 	assertServiceReferencesInOrganization,
 	cancelBuildServerDeploymentsForService,
 	clearOldDeployments,
@@ -19,6 +21,7 @@ import {
 	getAccessibleServerIds,
 	getApplicationStats,
 	getContainerLogs,
+	getForwardAuthSettings,
 	getWebServerSettings,
 	IS_CLOUD,
 	// build-policy hook: narrows a thrown support error to a 400.
@@ -801,6 +804,7 @@ export const applicationRouter = createTRPCRouter({
 			// picomatch GHSA-fc5q-39xc-vjpf: a refused pattern is saveable only
 			// when it is already stored on this application.
 			await assertApplicationWatchPaths(input.applicationId, input.watchPaths);
+			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				repository: input.repository,
 				branch: input.branch,
@@ -855,6 +859,7 @@ export const applicationRouter = createTRPCRouter({
 			// picomatch GHSA-fc5q-39xc-vjpf: a refused pattern is saveable only
 			// when it is already stored on this application.
 			await assertApplicationWatchPaths(input.applicationId, input.watchPaths);
+			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				gitlabRepository: input.gitlabRepository,
 				gitlabOwner: input.gitlabOwner,
@@ -910,6 +915,7 @@ export const applicationRouter = createTRPCRouter({
 			// picomatch GHSA-fc5q-39xc-vjpf: a refused pattern is saveable only
 			// when it is already stored on this application.
 			await assertApplicationWatchPaths(input.applicationId, input.watchPaths);
+			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				bitbucketRepository: input.bitbucketRepository,
 				bitbucketRepositorySlug: input.bitbucketRepositorySlug,
@@ -963,6 +969,7 @@ export const applicationRouter = createTRPCRouter({
 			// picomatch GHSA-fc5q-39xc-vjpf: a refused pattern is saveable only
 			// when it is already stored on this application.
 			await assertApplicationWatchPaths(input.applicationId, input.watchPaths);
+			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				giteaRepository: input.giteaRepository,
 				giteaOwner: input.giteaOwner,
@@ -1036,6 +1043,7 @@ export const applicationRouter = createTRPCRouter({
 			// picomatch GHSA-fc5q-39xc-vjpf: a refused pattern is saveable only
 			// when it is already stored on this application.
 			await assertApplicationWatchPaths(input.applicationId, input.watchPaths);
+			await assertServiceCredentialAccess(ctx.session, input);
 			await updateApplication(input.applicationId, {
 				customGitBranch: input.customGitBranch,
 				customGitBuildPath: input.customGitBuildPath,
@@ -1133,6 +1141,28 @@ export const applicationRouter = createTRPCRouter({
 			await checkServicePermissionAndAccess(ctx, input.applicationId, {
 				service: ["create"],
 			});
+			await assertServiceCredentialAccess(ctx.session, input);
+
+			if (
+				input.previewWildcard !== undefined ||
+				input.previewHttps !== undefined
+			) {
+				const current = await findApplicationById(input.applicationId);
+				const next = {
+					previewWildcard: input.previewWildcard ?? current.previewWildcard,
+					previewHttps: input.previewHttps ?? current.previewHttps,
+				};
+				const changed =
+					next.previewWildcard !== current.previewWildcard ||
+					next.previewHttps !== current.previewHttps;
+				const settings =
+					current.previewForwardAuthEnabled && changed
+						? await getForwardAuthSettings(current.serverId ?? null)
+						: undefined;
+				if (settings) {
+					assertPreviewMatchesAuthSettings(settings, next);
+				}
+			}
 
 			// Registries, git providers and the SSH key give the build credentials: each
 			// one that is set has to be the caller's organization's (T-6895).

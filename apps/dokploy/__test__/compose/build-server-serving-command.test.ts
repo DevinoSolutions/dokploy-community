@@ -193,7 +193,7 @@ describe("getBuildComposeCommand on the serving host", () => {
 		// No leftover blank block from the (absent) pull section: the docker line
 		// follows the isolated-deployment slot directly, like before the feature.
 		expect(script).toMatch(
-			/";\n\n\t\t\n\t\tenv -i PATH="\$PATH" HOME="\$HOME" /,
+			/;\n\n\t\t\n\t\tenv -i PATH="\$PATH" HOME="\$HOME" /,
 		);
 	});
 

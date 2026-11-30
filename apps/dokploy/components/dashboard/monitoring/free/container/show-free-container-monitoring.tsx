@@ -171,7 +171,7 @@ export const ContainerFreeMonitoring = ({
 	const effectiveAppName =
 		appName === "dokploy" ? getMonitoringAppName(serverId) : appName;
 	const { data } = api.application.readAppMonitoring.useQuery(
-		{ appName: effectiveAppName },
+		{ appName: effectiveAppName, serviceId },
 		{
 			refetchOnWindowFocus: false,
 			// a refused name (not a service of the caller's) will not turn into data

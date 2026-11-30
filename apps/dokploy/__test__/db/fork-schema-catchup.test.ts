@@ -30,6 +30,7 @@ describe("fork schema catch-up runner", () => {
 			"0195_fork_schema_catchup",
 			"0202_fork_schema_catchup_v2",
 			"0235_fork_schema_catchup_v3",
+			"0238_fork_schema_catchup_v4",
 		]);
 		for (let i = 1; i < catchups.length; i++) {
 			expect(catchups[i]?.when).toBeGreaterThan(catchups[i - 1]?.when ?? 0);
@@ -62,13 +63,19 @@ describe("fork schema catch-up runner", () => {
 	});
 
 	it("selects only catch-ups whose hash drizzle never recorded", () => {
-		const [first, second, third] = catchups as [
+		const [first, second, third, fourth] = catchups as [
+			CatchupMigration,
 			CatchupMigration,
 			CatchupMigration,
 			CatchupMigration,
 		];
 		expect(
-			selectPendingCatchups(catchups, [first.hash, second.hash, third.hash]),
+			selectPendingCatchups(catchups, [
+				first.hash,
+				second.hash,
+				third.hash,
+				fourth.hash,
+			]),
 		).toEqual([]);
 		// The v0.30.6 switcher: drizzle applied 0202 (newest `when` then) but skipped
 		// 0195, whose `when` sits below upstream's high-water mark.
@@ -76,15 +83,20 @@ describe("fork schema catch-up runner", () => {
 			selectPendingCatchups(catchups, [second.hash, "unrelated"]).map(
 				(c) => c.tag,
 			),
-		).toEqual([first.tag, third.tag]);
-		// The v0.31.0 switcher: drizzle applied 0235 (newest `when`) but skipped the two older ones.
+		).toEqual([first.tag, third.tag, fourth.tag]);
+		// The v0.31.0 switcher: drizzle applied 0235 (newest `when` then) but skipped the two older ones.
 		expect(
 			selectPendingCatchups(catchups, [third.hash]).map((c) => c.tag),
-		).toEqual([first.tag, second.tag]);
+		).toEqual([first.tag, second.tag, fourth.tag]);
+		// The v0.31.4 switcher: drizzle applied 0238 (newest `when` now) but skipped 0195, 0202 and 0235.
+		expect(
+			selectPendingCatchups(catchups, [fourth.hash]).map((c) => c.tag),
+		).toEqual([first.tag, second.tag, third.tag]);
 		expect(selectPendingCatchups(catchups, []).map((c) => c.tag)).toEqual([
 			first.tag,
 			second.tag,
 			third.tag,
+			fourth.tag,
 		]);
 	});
 
@@ -145,6 +157,46 @@ describe("fork schema catch-up runner", () => {
 			.join("\n");
 		// 0211 copies 1.6 grants and is deliberately not repeated; 0234 owns the whitelabel default.
 		// A statement that starts with a data verb is a rewrite; "ON UPDATE no action" in a foreign key is not.
+		expect(code).not.toMatch(/^\s*(INSERT\s+INTO|UPDATE\s|DELETE\s+FROM)/im);
+		expect(code).not.toMatch(/\b(DROP|RENAME)\b/i);
+		expect(code).not.toContain("whitelabelingConfig");
+	});
+
+	it("0238 re-issues every fork-original migration older than upstream v0.31.4's newest", () => {
+		const sql = fs.readFileSync(
+			path.join(drizzleDir, "0238_fork_schema_catchup_v4.sql"),
+			"utf8",
+		);
+		for (const marker of [
+			'"organization" ADD COLUMN IF NOT EXISTS "restricted_compose_audit"', // 0222
+			'CREATE TABLE IF NOT EXISTS "compose_policy_finding"', // 0222
+			'"deployment" ADD COLUMN IF NOT EXISTS "pinnedCommit"', // 0224
+			'"deployment" ADD COLUMN IF NOT EXISTS "buildOrigin"', // 0225
+			'"webServerSettings" ALTER COLUMN "deploymentWatchdogMaxMinutes" SET DEFAULT 180', // 0226
+			'"deployment" ADD COLUMN IF NOT EXISTS "externalBuildOnly"', // 0227
+			'CREATE TABLE IF NOT EXISTS "github_deployment_watch"', // 0228
+			'CREATE TABLE IF NOT EXISTS "gha_connection"', // 0229
+			'CREATE TABLE IF NOT EXISTS "gha_release"', // 0229
+			'"gha_connection" ADD COLUMN IF NOT EXISTS "gateWorkflows"', // 0230
+			'"gha_release" ADD COLUMN IF NOT EXISTS "manifestSource"', // 0231
+			"ADD VALUE IF NOT EXISTS 'github-actions'", // 0232
+			'"gha_release" ADD COLUMN IF NOT EXISTS "retryAt"', // 0233
+			'"github_deployment_watch" ADD COLUMN IF NOT EXISTS "createdByUserId"', // 0236
+		]) {
+			expect(sql).toContain(marker);
+		}
+	});
+
+	it("0238 never rewrites data, drops anything or depends on what only 0235 creates", () => {
+		const sql = fs.readFileSync(
+			path.join(drizzleDir, "0238_fork_schema_catchup_v4.sql"),
+			"utf8",
+		);
+		const code = sql
+			.split("\n")
+			.filter((line) => !line.trimStart().startsWith("--"))
+			.join("\n");
+		// 0236's backfill UPDATE must never be re-issued: it would hand a connection's owner back other members' watches.
 		expect(code).not.toMatch(/^\s*(INSERT\s+INTO|UPDATE\s|DELETE\s+FROM)/im);
 		expect(code).not.toMatch(/\b(DROP|RENAME)\b/i);
 		expect(code).not.toContain("whitelabelingConfig");

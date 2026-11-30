@@ -867,13 +867,13 @@ Compose Type: ${composeType} ✅${rollingLogLine}`;
 	const bashCommand = `
 	set -e
 	{
-		echo "${logBox}";${ignoredEnvNotice}
+		echo ${quote([logBox])};${ignoredEnvNotice}
 
 		${newCompose}
 
 		${envCommand}
 
-		cd "${projectPath}";
+		cd ${quote([projectPath])};
 
 		${
 			compose.isolatedDeployment

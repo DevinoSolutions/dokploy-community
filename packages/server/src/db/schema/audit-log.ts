@@ -62,7 +62,9 @@ export type AuditAction =
 	| "reload"
 	| "rebuild"
 	| "move"
-	| "prioritize";
+	| "prioritize"
+	| "export"
+	| "import";
 
 export type AuditResourceType =
 	| "project"
@@ -102,5 +104,6 @@ export type AuditResourceType =
 	| "dodomain"
 	| "uptimely"
 	| "snapvisor"
+	| "sandbox"
 	| "telemetryProvider"
 	| "ai";

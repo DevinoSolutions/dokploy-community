@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { getDomainHostError } from "../../utils/hostname-validation";
 
+const domainPath = z
+	.string()
+	.regex(
+		/^(\/[^`\s$]*)?$/,
+		"Path must start with '/' and cannot contain spaces, backticks or '$'",
+	);
+
 export const domain = z
 	.object({
 		host: z
@@ -22,8 +29,8 @@ export const domain = z
 					});
 				}
 			}),
-		path: z.string().min(1).optional(),
-		internalPath: z.string().optional(),
+		path: domainPath.min(1).optional(),
+		internalPath: domainPath.optional(),
 		stripPath: z.boolean().optional(),
 		port: z
 			.number()
@@ -101,8 +108,8 @@ export const domainCompose = z
 					});
 				}
 			}),
-		path: z.string().min(1).optional(),
-		internalPath: z.string().optional(),
+		path: domainPath.min(1).optional(),
+		internalPath: domainPath.optional(),
 		stripPath: z.boolean().optional(),
 		port: z
 			.number()

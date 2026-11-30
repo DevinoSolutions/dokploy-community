@@ -52,7 +52,7 @@ vi.mock("ssh2", async () => {
 });
 
 const deployment = vi.hoisted(() => ({
-	createServerDeployment: vi.fn(async () => ({ deploymentId: "dep-1" })),
+	createServerDeployment: vi.fn(async () => ({ deploymentId: "dep-1", logPath: "/dev/null" })),
 	updateDeploymentStatus: vi.fn(async () => {}),
 }));
 

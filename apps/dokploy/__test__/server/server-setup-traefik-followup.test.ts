@@ -48,7 +48,7 @@ vi.mock("@dokploy/server/services/settings", () => ({
 }));
 
 vi.mock("@dokploy/server/services/deployment", () => ({
-	createServerDeployment: vi.fn(async () => ({ deploymentId: "dep-1" })),
+	createServerDeployment: vi.fn(async () => ({ deploymentId: "dep-1", logPath: "/dev/null" })),
 	updateDeploymentStatus: vi.fn(async () => {}),
 }));
 
