@@ -50,6 +50,7 @@ vi.mock("@dokploy/server", () => ({
 	removeVolumeBackup: vi.fn(),
 	restoreVolume: vi.fn(),
 	runVolumeBackup: vi.fn(),
+	assertVolumeBelongsToService: vi.fn(async () => {}),
 }));
 
 vi.mock("@dokploy/server/lib/auth", () => ({

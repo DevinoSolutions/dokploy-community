@@ -571,6 +571,119 @@ describe("staged content in a real shell", () => {
 		},
 	);
 
+	it("guards every entry against a symlink out of the files directory", async () => {
+		const outputPath = "/etc/dokploy/compose/big-app/files";
+		const command = await getCreateFilesCommand({
+			serverId: "build-1",
+			outputPath,
+			files: [
+				{ filePath: "a.env", content: "a" },
+				{ filePath: "conf/b.cfg", content: "b" },
+				{ filePath: "dir/", content: "" },
+			],
+			deploymentId: "dep-g",
+		});
+		expect(command.match(/real_base=/g)).toHaveLength(3);
+		expect(command.match(/Path escapes its base directory/g)).toHaveLength(6);
+		expect(command).toContain(`real_base="$(cd ${outputPath} && pwd -P)"`);
+		// The guard runs before the copy of each file.
+		expect(command.indexOf("real_base=")).toBeLessThan(command.indexOf("cat "));
+	});
+
+	// A container can plant a link in the bind-mounted files directory; the write
+	// must not follow it, and the staged files must still be cleaned up.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"refuses a file or parent that is a symlink out of the files directory",
+		async () => {
+			const filesDir = `${tmp}/compose/big-app/files`;
+			const outside = `${tmp}/outside`;
+			mkdirSync(filesDir, { recursive: true });
+			mkdirSync(outside, { recursive: true });
+			writeFileSync(`${outside}/victim`, "keep\n");
+
+			// 1. A parent directory that is a link out.
+			symlinkSync(outside, `${filesDir}/conf`);
+			const parent = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files: [{ filePath: "conf/new.cfg", content: "pwned\n" }],
+				deploymentId: "dep-p",
+			});
+			const parentResult = run(`${parent}
+echo should-not-run`);
+			expect(parentResult.status).toBe(1);
+			expect(parentResult.stdout).not.toContain("should-not-run");
+			expect(existsSync(`${outside}/new.cfg`)).toBe(false);
+
+			// 2. The file itself is a link to a file outside.
+			symlinkSync(`${outside}/victim`, `${filesDir}/leak.cfg`);
+			const leaf = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files: [{ filePath: "leak.cfg", content: "pwned\n" }],
+				deploymentId: "dep-l",
+			});
+			expect(run(leaf).status).toBe(1);
+			expect(readFileSync(`${outside}/victim`, "utf8")).toBe("keep\n");
+
+			// 3. A dangling link: the write must not create its target.
+			symlinkSync(`${outside}/created`, `${filesDir}/dangling.cfg`);
+			const dangling = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files: [{ filePath: "dangling.cfg", content: "pwned\n" }],
+				deploymentId: "dep-d",
+			});
+			expect(run(dangling).status).toBe(1);
+			expect(existsSync(`${outside}/created`)).toBe(false);
+
+			// 4. A directory entry behind a link out.
+			const dir = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files: [{ filePath: "conf/sub/", content: "" }],
+				deploymentId: "dep-s",
+			});
+			expect(run(dir).status).toBe(1);
+			expect(existsSync(`${outside}/sub`)).toBe(false);
+
+			// The staged files of the refused scripts are gone, the rest untouched.
+			expect(stagedIn(`${tmp}/compose/big-app`)).toEqual([]);
+			expect(readdirSync(outside).sort()).toEqual(["victim"]);
+		},
+	);
+
+	itWithSh(
+		"still writes nested paths, existing files and a link that stays inside",
+		async () => {
+			const filesDir = `${tmp}/compose/big-app/files`;
+			mkdirSync(`${filesDir}/real`, { recursive: true });
+			writeFileSync(`${filesDir}/real/old.cfg`, "old\n");
+			if (process.platform !== "win32") {
+				symlinkSync(`${filesDir}/real`, `${filesDir}/alias`);
+			}
+			const files = [
+				{ filePath: "real/old.cfg", content: "new\n" },
+				{ filePath: "a/b/c.cfg", content: "deep\n" },
+				{ filePath: "d/", content: "" },
+			];
+			if (process.platform !== "win32") {
+				files.push({ filePath: "alias/via-link.cfg", content: "linked\n" });
+			}
+			const command = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files,
+				deploymentId: "dep-ok",
+			});
+			expect(run(command).status).toBe(0);
+			expect(readFileSync(`${filesDir}/real/old.cfg`, "utf8")).toBe("new\n");
+			expect(readFileSync(`${filesDir}/a/b/c.cfg`, "utf8")).toBe("deep\n");
+			expect(statSync(`${filesDir}/d`).isDirectory()).toBe(true);
+			if (process.platform !== "win32") {
+				expect(readFileSync(`${filesDir}/real/via-link.cfg`, "utf8")).toBe(
+					"linked\n",
+				);
+			}
+			expect(stagedIn(`${tmp}/compose/big-app`)).toEqual([]);
+		},
+	);
+
 	itWithSh("copies with cat so an existing destination keeps its mode", () => {
 		const dir = `${tmp}/odd dir`;
 		mkdirSync(dir, { recursive: true });
@@ -1092,7 +1205,8 @@ describe("file mount services", () => {
 
 			expect(mocks.writeFileRemote).not.toHaveBeenCalled();
 			const [command] = mocks.execAsync.mock.calls[0]!;
-			expect(bytes(command as string)).toBeLessThan(1024);
+			// Fixed text only (the symlink guard adds about 700 bytes): no content.
+			expect(bytes(command as string)).toBeLessThan(2048);
 			expect(command).not.toContain("base64");
 			const staged = stagedIn(`${tmp}/applications/web-app`);
 			expect(staged).toHaveLength(1);

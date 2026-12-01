@@ -14,6 +14,7 @@ vi.mock("@dokploy/server/index", () => ({
 	assertServiceReferencesInOrganization: vi.fn(async () => undefined),
 	assertCanUseServiceGitProviders: vi.fn(async () => undefined),
 	updateApplication: mockUpdateApplication,
+	assertServiceCredentialAccess: vi.fn(async () => {}),
 	findApplicationById: vi.fn(async () => ({
 		applicationId: "app-1",
 		appName: "example-app",

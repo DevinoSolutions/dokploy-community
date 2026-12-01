@@ -366,6 +366,21 @@ const startIfStopped = async (container: Container) => {
 	return true;
 };
 
+// At boot Docker starts Traefik once, often before the swarm network exists,
+// and never retries (#5960). Dokploy runs on that network, so it exists now.
+// A start error tells that failure apart from a Traefik stopped on purpose, so
+// this only starts a Traefik that is stopped with a failed-start error: a
+// running one, one stopped on purpose or a removed one is left alone.
+export const startTraefikAfterFailedBoot = () =>
+	queueTraefikRecreate(undefined, async () => {
+		const docker = await getRemoteDocker();
+		const container = docker.getContainer("dokploy-traefik");
+		const info = await container.inspect().catch(() => null);
+		if (!info || info.State.Running || !info.State.Error) return;
+		await container.start();
+		console.log("Started Traefik after it failed to start at boot");
+	});
+
 // An interrupted recreate (e.g. a Dokploy restart) leaves only the stopped backup.
 export const restoreInterruptedTraefik = async (serverId?: string) => {
 	const docker = await getRemoteDocker(serverId);

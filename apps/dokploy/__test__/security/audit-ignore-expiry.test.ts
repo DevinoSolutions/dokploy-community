@@ -52,16 +52,16 @@ describe("auditIgnoreProblems", () => {
 		);
 	});
 
-	it("the repo's picomatch mute is dated 2026-12-01 with the required reason", () => {
+	// GitHub withdrew the picomatch advisory on 2026-11-18; its mute was removed
+	// when it expired on 2026-12-01.
+	it("the repo mutes no advisory, and every mute it has is dated and valid", () => {
 		const root = JSON.parse(
 			readFileSync(join(__dirname, "../../../../package.json"), "utf8"),
 		);
-		expect(root.pnpm.auditConfig.ignoreGhsas).toContain(GHSA);
-		const entry: string = root.auditIgnoreExpiry[GHSA];
-		expect(entry).toMatch(
-			/^expires=2026-12-01 \| runtime watchPaths now validated and matched with extglob\/brace parsing disabled \(see should-deploy\.ts\); checked .+; drop when picomatch ships a fix \(micromatch\/picomatch#194\)$/,
-		);
-		expect(auditIgnoreProblems(root, "2026-11-17").problems).toEqual([]);
-		expect(auditIgnoreProblems(root, "2026-12-01").problems).toHaveLength(1);
+		expect(root.pnpm.auditConfig.ignoreGhsas).not.toContain(GHSA);
+		expect(root.auditIgnoreExpiry[GHSA]).toBeUndefined();
+		expect(
+			auditIgnoreProblems(root, new Date().toISOString().slice(0, 10)).problems,
+		).toEqual([]);
 	});
 });

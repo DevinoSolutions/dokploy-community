@@ -7,6 +7,7 @@ import {
 	BlocksIcon,
 	BookIcon,
 	BotIcon,
+	Box,
 	Boxes,
 	ChevronRight,
 	ChevronsUpDown,
@@ -215,6 +216,13 @@ const MENU: Menu = {
 			// Backup Center: policies + org-wide coverage. Gated by backup.read
 			// (the router enforces it server-side too).
 			isEnabled: ({ permissions }) => !!permissions?.backup?.read,
+		},
+		{
+			isSingle: true,
+			title: "Sandboxes",
+			url: "/dashboard/sandboxes",
+			icon: Box,
+			isEnabled: ({ permissions }) => !!permissions?.sandbox.read,
 		},
 		{
 			isSingle: true,

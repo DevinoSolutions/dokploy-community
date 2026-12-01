@@ -2,7 +2,6 @@ import { deployPriorityInput } from "@dokploy/server/db/validations/deploy-prior
 import { checkoutPathSchema } from "@dokploy/server/utils/compose-path";
 import { VALID_BRANCH_REGEX } from "@dokploy/server/utils/git-branch-validation";
 import { getPreviewImageTemplateError } from "@dokploy/server/utils/preview-image";
-import { watchPathsSchema } from "@dokploy/server/utils/watch-paths/validate-watch-paths";
 import {
 	isValidPreviewWildcard,
 	PREVIEW_WILDCARD_GUIDANCE,
@@ -13,6 +12,7 @@ import {
 	GIT_URL_SAVE_REFUSED_CHARACTERS,
 	isSafeGitUrl,
 } from "@dokploy/server/utils/providers/git-url";
+import { watchPathsSchema } from "@dokploy/server/utils/watch-paths/validate-watch-paths";
 import { relations } from "drizzle-orm";
 import {
 	bigint,
@@ -73,9 +73,13 @@ import { sshKeys } from "./ssh-key";
 import {
 	APP_NAME_MESSAGE,
 	APP_NAME_REGEX,
+	BUILD_TOKEN_MESSAGE,
+	BUILD_TOKEN_REGEX,
 	encryptedText,
 	generateAppName,
 } from "./utils";
+
+const buildToken = z.string().regex(BUILD_TOKEN_REGEX, BUILD_TOKEN_MESSAGE);
 export const sourceType = pgEnum("sourceType", [
 	"docker",
 	"git",
@@ -136,6 +140,9 @@ export const applications = pgTable("application", {
 		.default("none"),
 	previewCustomCertResolver: text("previewCustomCertResolver"),
 	previewLimit: integer("previewLimit").default(3),
+	previewForwardAuthEnabled: boolean("previewForwardAuthEnabled")
+		.notNull()
+		.default(false),
 	isPreviewDeploymentsActive: boolean("isPreviewDeploymentsActive").default(
 		false,
 	),
@@ -383,11 +390,16 @@ const createSchema = createInsertSchema(applications, {
 	customGitBuildPath: checkoutPathSchema("the build path").optional(),
 	customGitUrl: z.string().optional(),
 	buildPath: checkoutPathSchema("the build path").optional(),
-	gitlabBuildPath: checkoutPathSchema("the build path").optional(),
-	bitbucketBuildPath: checkoutPathSchema("the build path").optional(),
-	giteaBuildPath: checkoutPathSchema("the build path").optional(),
-	dropBuildPath: checkoutPathSchema("the build path").optional(),
-	dockerContextPath: checkoutPathSchema("the Docker context path").optional(),
+	gitlabBuildPath: checkoutPathSchema("the build path").nullable().optional(),
+	bitbucketBuildPath: checkoutPathSchema("the build path")
+		.nullable()
+		.optional(),
+	giteaBuildPath: checkoutPathSchema("the build path").nullable().optional(),
+	dropBuildPath: checkoutPathSchema("the build path").nullable().optional(),
+	dockerContextPath: checkoutPathSchema("the Docker context path")
+		.nullable()
+		.optional(),
+	dockerBuildStage: buildToken.nullable().optional(),
 	environmentId: z.string(),
 	sourceType: z
 		.enum([
@@ -411,9 +423,11 @@ const createSchema = createInsertSchema(applications, {
 		"static",
 		"railpack",
 	]),
-	railpackVersion: z.string().optional(),
-	herokuVersion: z.string().optional(),
-	publishDirectory: checkoutPathSchema("the publish directory").optional(),
+	railpackVersion: buildToken.nullable().optional(),
+	herokuVersion: buildToken.nullable().optional(),
+	publishDirectory: checkoutPathSchema("the publish directory")
+		.nullable()
+		.optional(),
 	isStaticSpa: z.boolean().optional(),
 	createEnvFile: z.boolean().optional(),
 	owner: z.string(),
@@ -684,6 +698,7 @@ export const apiFindMonitoringStats = z.object({
 		// still advertises the pattern.
 		.regex(MONITORING_APP_NAME_PATTERN, { message: "Invalid appName" })
 		.refine(isValidMonitoringAppName, { message: "Invalid appName" }),
+	serviceId: z.string().optional(),
 });
 
 export const apiUpdateApplication = createSchema
@@ -706,4 +721,5 @@ export const apiUpdateApplication = createSchema
 		environmentId: true,
 		appName: true,
 		snapvisorProjectName: true,
+		previewForwardAuthEnabled: true,
 	});

@@ -249,7 +249,7 @@ export const apiUpdateRegistry = createSchema
 		serverId: z.string().optional(),
 	})
 	// A registry never changes organization through an update.
-	.omit({ organizationId: true });
+	.omit({ organizationId: true, createdAt: true });
 
 export const apiEnableSelfHostedRegistry = createSchema
 	.pick({

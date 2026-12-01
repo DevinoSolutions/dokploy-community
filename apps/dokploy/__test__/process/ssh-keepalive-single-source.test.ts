@@ -87,6 +87,7 @@ describe("one SSH keepalive for every ssh2 connection", () => {
 		// container logs, SFTP upload, remote exec and the remote log stream.
 		expect(connecting.map((file) => file.name).sort()).toEqual(
 			[
+				"apps/dokploy/server/utils/first-server.ts",
 				"apps/dokploy/server/wss/docker-container-logs.ts",
 				"apps/dokploy/server/wss/docker-container-terminal.ts",
 				"apps/dokploy/server/wss/listen-deployment.ts",
@@ -97,6 +98,7 @@ describe("one SSH keepalive for every ssh2 connection", () => {
 				"packages/server/src/utils/builders/drop.ts",
 				"packages/server/src/utils/process/execAsync.ts",
 				"packages/server/src/utils/process/remoteStream.ts",
+				"packages/server/src/utils/sandbox/remote-exec.ts",
 			].sort(),
 		);
 		const without = connecting

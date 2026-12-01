@@ -85,14 +85,12 @@ const schema = z
 		wildcardDomain: z
 			.string()
 			.refine(isValidPreviewWildcard, { message: PREVIEW_WILDCARD_GUIDANCE }),
-		previewDockerImage: z
-			.string()
-			.superRefine((value, ctx) => {
-				const message = getPreviewImageTemplateError(value);
-				if (message) {
-					ctx.addIssue({ code: "custom", message });
-				}
-			}),
+		previewDockerImage: z.string().superRefine((value, ctx) => {
+			const message = getPreviewImageTemplateError(value);
+			if (message) {
+				ctx.addIssue({ code: "custom", message });
+			}
+		}),
 		port: z.number(),
 		previewLimit: z.number(),
 		previewLabels: z.array(z.string()).optional(),
@@ -128,6 +126,10 @@ export const ShowPreviewSettings = ({ applicationId }: Props) => {
 		api.application.update.useMutation();
 
 	const { data, refetch } = api.application.one.useQuery({ applicationId });
+	const { data: haveValidLicense } =
+		api.licenseKey.haveValidLicenseKey.useQuery();
+	const { mutateAsync: setPreviewForwardAuth, isPending: isSettingSso } =
+		api.forwardAuth.setPreviewEnabled.useMutation();
 
 	const { data: server } = api.server.one.useQuery(
 		{ serverId: data?.serverId || "" },
@@ -303,12 +305,12 @@ export const ShowPreviewSettings = ({ applicationId }: Props) => {
 															<code className="text-xs">
 																{PREVIEW_IMAGE_PLACEHOLDER}
 															</code>{" "}
-															once, in the tag, for the pull request
-															number or tag you deploy the preview for
-															(it cannot be used in the registry or
-															repository part). Registry credentials of this
-															application are used to pull it. Set the port
-															below to the one the image listens on.
+															once, in the tag, for the pull request number or
+															tag you deploy the preview for (it cannot be used
+															in the registry or repository part). Registry
+															credentials of this application are used to pull
+															it. Set the port below to the one the image
+															listens on.
 														</span>
 													</FormDescription>
 													<FormMessage />
@@ -394,8 +396,8 @@ export const ShowPreviewSettings = ({ applicationId }: Props) => {
 																	<p>
 																		Add a labels that will trigger a preview
 																		deployment for a pull request. If no labels
-																		are specified, all pull requests will trigger
-																		a preview deployment.
+																		are specified, all pull requests will
+																		trigger a preview deployment.
 																	</p>
 																</TooltipContent>
 															</Tooltip>
@@ -450,7 +452,10 @@ export const ShowPreviewSettings = ({ applicationId }: Props) => {
 																) as HTMLInputElement;
 																const label = input.value.trim();
 																if (label) {
-																	field.onChange([...(field.value || []), label]);
+																	field.onChange([
+																		...(field.value || []),
+																		label,
+																	]);
 																	input.value = "";
 																}
 															}}
@@ -581,9 +586,46 @@ export const ShowPreviewSettings = ({ applicationId }: Props) => {
 									</div>
 								</div>
 
+								{(haveValidLicense || data?.previewForwardAuthEnabled) && (
+									<div className="flex flex-row items-center justify-between rounded-lg border p-4">
+										<div className="space-y-0.5">
+											<FormLabel className="text-base">
+												Protect previews with SSO
+											</FormLabel>
+											<FormDescription>
+												Require visitors to log in through your identity
+												provider.
+											</FormDescription>
+										</div>
+										<Switch
+											checked={data?.previewForwardAuthEnabled ?? false}
+											disabled={isSettingSso}
+											onCheckedChange={(checked) => {
+												setPreviewForwardAuth({
+													applicationId,
+													enabled: checked,
+												})
+													.then(() => {
+														refetch();
+														toast.success(
+															checked
+																? "SSO enabled for preview deployments"
+																: "SSO disabled for preview deployments",
+														);
+													})
+													.catch((error) => {
+														toast.error(error.message);
+													});
+											}}
+										/>
+									</div>
+								)}
+
 								<div className="grid gap-4 lg:grid-cols-2">
 									<div className="col-span-2">
-										<SnapvisorPreviewSettingSection applicationId={applicationId} />
+										<SnapvisorPreviewSettingSection
+											applicationId={applicationId}
+										/>
 									</div>
 								</div>
 
@@ -599,8 +641,8 @@ export const ShowPreviewSettings = ({ applicationId }: Props) => {
 															<>
 																<FormLabel>Require Member Access</FormLabel>
 																<FormDescription>
-																	Require a minimum GitLab access level to trigger
-																	preview deployments. Valid roles are:
+																	Require a minimum GitLab access level to
+																	trigger preview deployments. Valid roles are:
 																	<ul>
 																		<li>Owner</li>
 																		<li>Maintainer</li>

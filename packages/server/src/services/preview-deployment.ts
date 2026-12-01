@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { db } from "@dokploy/server/db";
 import {
 	type apiCreatePreviewDeployment,
+	applications,
 	deployments,
 	organization,
 	previewDeployments,
@@ -29,7 +30,8 @@ import {
 } from "../utils/process/execAsync";
 import { buildPreviewHeadRef } from "../utils/providers/head-ref";
 import { removeTraefikConfig } from "../utils/traefik/application";
-import { manageDomain } from "../utils/traefik/domain";
+import { manageDomain, removeDomain } from "../utils/traefik/domain";
+import { removeForwardAuthMiddleware } from "../utils/traefik/forward-auth";
 import { getPublicIpWithFallback } from "../wss/utils";
 import { findApplicationById } from "./application";
 import { findComposeById, runComposeBuild } from "./compose";
@@ -39,7 +41,7 @@ import {
 	updateDeploymentStatus,
 } from "./deployment";
 import { recordVaultFailureReason } from "./deployment-error-message";
-import { createDomain } from "./domain";
+import { createDomain, findDomainById, updateDomainById } from "./domain";
 import { getIssueComment } from "./github";
 import {
 	createPreviewComment,
@@ -134,6 +136,14 @@ export const removePreviewDeployment = async (previewDeploymentId: string) => {
 				),
 			async () =>
 				await removeDirectoryCode(application?.appName, application?.serverId),
+			async () => {
+				if (previewDeployment.domain) {
+					await removeDomain(
+						application,
+						previewDeployment.domain.uniqueConfigKey,
+					);
+				}
+			},
 			async () =>
 				await removeTraefikConfig(application?.appName, application?.serverId),
 			async () => {
@@ -431,6 +441,7 @@ export const createPreviewDeployment = async (
 		customCertResolver: application.previewCustomCertResolver,
 		domainType: "preview",
 		previewDeploymentId: previewDeployment.previewDeploymentId,
+		forwardAuthEnabled: application.previewForwardAuthEnabled,
 	});
 
 	application.appName = appName;
@@ -449,7 +460,36 @@ export const createPreviewDeployment = async (
 			),
 		);
 
+	// The SSO toggle skips previews without a linked domain, so catch a change made while this one was being created.
+	const current = await db.query.applications.findFirst({
+		where: eq(applications.applicationId, schema.applicationId),
+		columns: { previewForwardAuthEnabled: true },
+	});
+	if (
+		current &&
+		current.previewForwardAuthEnabled !== newDomain.forwardAuthEnabled
+	) {
+		await applyPreviewForwardAuth(
+			application,
+			newDomain.domainId,
+			current.previewForwardAuthEnabled,
+		);
+	}
+
 	return previewDeployment;
+};
+
+export const applyPreviewForwardAuth = async (
+	previewApp: Awaited<ReturnType<typeof findApplicationById>>,
+	domainId: string,
+	enabled: boolean,
+) => {
+	await updateDomainById(domainId, { forwardAuthEnabled: enabled });
+	const domain = await findDomainById(domainId);
+	await manageDomain(previewApp, domain);
+	if (!enabled) {
+		await removeForwardAuthMiddleware(previewApp, domain.uniqueConfigKey);
+	}
 };
 
 export const findPreviewDeploymentsByPullRequestId = async (

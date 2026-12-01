@@ -17,7 +17,7 @@ import {
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { admin, organization, twoFactor } from "better-auth/plugins";
 import { and, desc, eq } from "drizzle-orm";
-import { IS_CLOUD } from "../constants";
+import { getRootAdminIds, IS_CLOUD } from "../constants";
 import { db } from "../db";
 import * as schema from "../db/schema";
 import {
@@ -86,10 +86,7 @@ const resolveTrustedOrigins = async () => {
 
 		const devOrigins =
 			process.env.NODE_ENV === "development"
-				? [
-						"http://localhost:3000",
-						"https://absolutely-handy-falcon.ngrok-free.app",
-					]
+				? ["http://localhost:3000", "https://dev.dokploy.cloud"]
 				: [];
 		return [
 			...(settings?.serverIp ? [`http://${settings?.serverIp}:3000`] : []),
@@ -242,7 +239,8 @@ const createBetterAuth = () =>
 			"/admin/oauth2/resources",
 			"/organization/update-member-role",
 			"/organization/invite-member",
-			// GHSA-j8v8-g9cx-5qf4: SCIM providers are managed via tRPC, org-scoped only.
+			"/api-key/create",
+			"/api-key/update",
 			"/scim/generate-token",
 			"/scim/list-provider-connections",
 			"/scim/get-provider-connection",
@@ -303,6 +301,22 @@ const createBetterAuth = () =>
 					throw new APIError("FORBIDDEN", {
 						message: "Use the account deletion flow to remove users",
 					});
+				}
+
+				if (ctx.path === "/admin/impersonate-user") {
+					const targetUserId = (ctx.body as { userId?: string } | undefined)
+						?.userId;
+					const target = targetUserId
+						? await db.query.user.findFirst({
+								where: eq(schema.user.id, targetUserId),
+								columns: { allowImpersonation: true },
+							})
+						: undefined;
+					if (!target?.allowImpersonation) {
+						throw new APIError("FORBIDDEN", {
+							message: "This user has not allowed impersonation",
+						});
+					}
 				}
 
 				if (ctx.path === "/two-factor/enable") {
@@ -896,15 +910,11 @@ const createBetterAuth = () =>
 					},
 				},
 			}),
-			// Self-hosted needs the admin plugin too: SCIM deactivation (active: false)
-			// maps to the admin plugin's `banned` field and is rejected without it.
-			// adminRoles: [] keeps every /admin/* endpoint locked on self-hosted.
 			admin(
 				IS_CLOUD
 					? {
-							adminUserIds: [process.env.USER_ADMIN_ID as string].filter(
-								Boolean,
-							),
+							adminUserIds: getRootAdminIds(),
+							roles: {},
 						}
 					: { adminRoles: [] },
 			),
