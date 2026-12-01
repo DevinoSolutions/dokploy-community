@@ -8,6 +8,7 @@ import { checkPermission } from "@dokploy/server/services/permission";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { apiExecSandbox, SANDBOX_DEFAULTS } from "@/server/db/schema";
+import { onGuardedConnection } from "./guard";
 
 const execMessage = apiExecSandbox.omit({ sandboxId: true }).extend({
 	type: z.literal("exec"),
@@ -38,7 +39,9 @@ export const setupSandboxExecWebSocketServer = (
 		}
 	});
 
-	wss.on("connection", async (ws, req) => {
+	// A throw from the auth lookup (validateRequest) closes the socket instead of
+	// ending up as an unhandled rejection with the socket left open.
+	onGuardedConnection(wss, "sandbox-exec", async (ws, req) => {
 		const url = new URL(req.url || "", `http://${req.headers.host}`);
 		const sandboxId = url.searchParams.get("sandboxId");
 		if (!sandboxId) {
