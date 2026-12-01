@@ -2,9 +2,27 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
-### Unreleased
+### New in v0.31.4-community.1
 
-Upgrade notes: no database migration and nothing to configure. An image-only rollback to v0.31.0-community.9 keeps working.
+Upgrade notes: this release includes everything in v0.31.0-community.9 and merges upstream Dokploy v0.31.4. It runs two additive database migrations, 0237 (upstream v0.31.4 schema) and 0238 (fork schema catch-up v4), and needs nothing to configure. Behaviour changes are listed under Changed. Traefik stays on 3.7.16.
+
+**Upstream.**
+
+- Upstream sync to Dokploy v0.31.4 (171 commits since the last sync point): sandboxes, forward auth on preview deployments, connect a server with one command, encrypted project export/import, onboarding, upstream's security batch, and dependency updates (next 16.4.6).
+
+**Security.**
+
+- Fork hardening on top of the sync: sandbox creation on the Dokploy host is limited to organizations with local-host access, and the sandbox exec socket is guarded.
+- Project import validates every domain the way the API does, refuses bind mounts without host access, and drops Cloudflare and DoDomain bindings (re-publish after import).
+- File-mount writes refuse to follow a symlink out of the files directory.
+
+**Changed.**
+
+- The project page export button now makes upstream's encrypted export (owners and admins). The plain `project.export` API stays.
+- Creating an API key from the dashboard now needs the `api:read` permission, so members on the default role need a custom role.
+- A static-build repo that commits `Dockerfile`, `.dockerignore` or `nginx.conf` as a symlink pointing outside the repo now fails with "Path escapes its base directory".
+- Traefik stays on 3.7.16; upstream's 3.7.19 bump is not taken.
+- The picomatch advisory mute was removed because the advisory was withdrawn.
 
 **Added.**
 
