@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getDomainHostError } from "../../utils/hostname-validation";
 
-const domainPath = z
+export const domainPath = z
 	.string()
 	.regex(
 		/^(\/[^`\s$]*)?$/,

@@ -12,6 +12,15 @@ vi.mock("@dokploy/server/services/application", () => ({
 		redirects: [{ redirectId: "r" }],
 	})),
 }));
+const validateDomainRestriction = vi.hoisted(() =>
+	vi.fn(
+		async (_host: string) =>
+			({ valid: true }) as { valid: boolean; error?: string },
+	),
+);
+vi.mock("@dokploy/server/utils/wildcard-restriction", () => ({
+	validateDomainRestriction,
+}));
 vi.mock("@dokploy/server/utils/traefik/domain", () => ({
 	manageDomain: vi.fn(async () => {}),
 }));
@@ -540,6 +549,106 @@ describe("importBundle", () => {
 			insertsInto(domains).find((d) => d.host === "stack.example.com")
 				?.serviceName,
 		).toBe("web-abc123");
+	});
+
+	describe("domain rows", () => {
+		const withDomain = async (patch: Record<string, unknown>) => {
+			const payload = await exportedPayload();
+			const app = payload.services.find((s) => s.kind === "application");
+			Object.assign((app?.domains as Record<string, unknown>[])[0]!, patch);
+			return payload;
+		};
+
+		it.each([
+			[
+				"a path that closes the Traefik rule",
+				{ path: "/x`) || PathPrefix(`/" },
+			],
+			["a backtick in the host", { host: "a`.example.com" }],
+			["a host with a rule fragment", { host: "a.com`) || Host(`b.com" }],
+			["a bad internalPath", { internalPath: "/a b" }],
+			["an internalPath with a backtick", { internalPath: "/a`" }],
+			["an internalPath without a slash", { internalPath: "a" }],
+			["a strip path without a path", { stripPath: true, path: "/" }],
+			["a port out of range", { port: 70000 }],
+		])("refuses %s and writes nothing", async (_label, patch) => {
+			const { db, insertsInto } = fakeImportDb({});
+			await expect(
+				importBundle(db, await withDomain(patch), {
+					organizationId: "org",
+					serverId: null,
+				}),
+			).rejects.toThrow(/Domain .* is invalid/);
+			expect(insertsInto(projects)).toHaveLength(0);
+			expect(insertsInto(domains)).toHaveLength(0);
+			expect(insertsInto(applications)).toHaveLength(0);
+		});
+
+		it("refuses a host the instance domain restriction does not allow", async () => {
+			validateDomainRestriction.mockResolvedValueOnce({
+				valid: false,
+				error: "not allowed here",
+			});
+			const { db, insertsInto } = fakeImportDb({});
+			await expect(
+				importBundle(db, await withDomain({}), {
+					organizationId: "org",
+					serverId: null,
+				}),
+			).rejects.toThrow(/not allowed here/);
+			expect(insertsInto(projects)).toHaveLength(0);
+		});
+
+		it("drops Cloudflare and DoDomain bindings of the source and lowercases the host", async () => {
+			const { db, insertsInto } = fakeImportDb({});
+			await importBundle(
+				db,
+				await withDomain({
+					host: "Shop.Example.COM",
+					path: "/api",
+					internalPath: "/v1",
+					stripPath: true,
+					publishToCloudflare: true,
+					cloudflareId: "cf-other-org",
+					cloudflareTunnelId: "t",
+					enableCloudflareAccess: true,
+					dodomainConnectionId: "dc",
+				}),
+				{ organizationId: "org", serverId: null },
+			);
+			const [domain] = insertsInto(domains);
+			expect(domain).toMatchObject({
+				host: "shop.example.com",
+				path: "/api",
+				internalPath: "/v1",
+				domainType: "application",
+			});
+			for (const field of [
+				"publishToCloudflare",
+				"cloudflareId",
+				"cloudflareTunnelId",
+				"enableCloudflareAccess",
+				"dodomainConnectionId",
+			]) {
+				expect(domain).not.toHaveProperty(field);
+			}
+		});
+
+		it("refuses a compose domain without a service name", async () => {
+			const payload = await exportedPayload();
+			payload.services.push({
+				kind: "compose",
+				environmentId: "e1",
+				appName: "shop-stack-ccc333",
+				name: "stack",
+				domains: [{ domainId: "cd1", host: "stack.example.com" }],
+				mounts: [],
+			});
+			const { db } = fakeImportDb({});
+			await expect(
+				importBundle(db, payload, { organizationId: "org", serverId: null }),
+			).rejects.toThrow(/needs its service name/);
+		});
 	});
 
 	it.each(["../../etc/passwd", ".", ""])(

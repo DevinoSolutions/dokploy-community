@@ -21,6 +21,7 @@ import {
 	buildAppName,
 	VOLUME_NAME_REGEX,
 } from "@dokploy/server/db/schema/utils";
+import { domainPath } from "@dokploy/server/db/validations/domain";
 import { findApplicationById } from "@dokploy/server/services/application";
 import { createFileMount } from "@dokploy/server/services/mount";
 import {
@@ -28,9 +29,11 @@ import {
 	evaluateBindMountPermissions,
 } from "@dokploy/server/utils/docker/bind-mount-policy";
 import { isValidMountFilePath } from "@dokploy/server/utils/docker/utils";
+import { getDomainHostError } from "@dokploy/server/utils/hostname-validation";
 import { manageDomain } from "@dokploy/server/utils/traefik/domain";
 import { createRedirectMiddleware } from "@dokploy/server/utils/traefik/redirect";
 import { createSecurityMiddleware } from "@dokploy/server/utils/traefik/security";
+import { validateDomainRestriction } from "@dokploy/server/utils/wildcard-restriction";
 import { eq } from "drizzle-orm";
 import { decryptPayload } from "./crypto";
 import { stripForeignReferences } from "./export";
@@ -170,6 +173,139 @@ const DB_PORT_FIELDS = [
 	"externalAdminPort",
 ];
 
+// Fields of a domain row that belong to this instance or to an integration of
+// the exporting organization: the import never carries them over, the same way
+// the domain.create route leaves them to its own admin-gated flows.
+const DOMAIN_INSTANCE_FIELDS = [
+	"domainId",
+	"uniqueConfigKey",
+	"previewDeploymentId",
+	"publishToCloudflare",
+	"cloudflareTunnelMode",
+	"cloudflareId",
+	"cloudflareZoneId",
+	"cloudflareTunnelId",
+	"cloudflareDnsRecordId",
+	"cloudflareIngressApplied",
+	"enableCloudflareAccess",
+	"cloudflareAccessApplicationId",
+	"dodomainConnectionId",
+	"dodomainSessionId",
+	"dnsVerificationStatus",
+	"dnsVerifiedAt",
+];
+
+const domainRowError = (name: string, host: string, message: string) =>
+	new BundleFormatError(`Domain "${host}" on "${name}" is invalid: ${message}`);
+
+// The checks the domain.create route runs on its input (host, path and
+// internalPath, port, strip path, TLS settings), applied to a bundle's domain
+// row. The host and the paths are written into Traefik router rules, so a row
+// that does not pass is refused, not repaired.
+export const prepareDomainRow = (
+	type: ServiceType,
+	serviceName: string,
+	row: Row,
+	appNameMap: Record<string, string>,
+): Row => {
+	const rawHost = replaceAppNames(String(row.host ?? ""), appNameMap);
+	const host = rawHost.trim().toLowerCase();
+	const fail = (message: string) =>
+		domainRowError(serviceName, rawHost, message);
+	if (rawHost !== rawHost.trim()) {
+		throw fail("the host cannot have leading or trailing spaces");
+	}
+	const hostError = host ? getDomainHostError(host) : "Add a hostname";
+	if (hostError) throw fail(hostError);
+	for (const field of ["path", "internalPath"] as const) {
+		const value = row[field];
+		if (value === undefined || value === null) continue;
+		if (typeof value !== "string") throw fail(`${field} must be text`);
+		if (!domainPath.safeParse(value).success) {
+			throw fail(
+				`${field} must start with '/' and cannot contain spaces, backticks or '$'`,
+			);
+		}
+	}
+	if (
+		typeof row.internalPath === "string" &&
+		row.internalPath !== "" &&
+		!row.internalPath.startsWith("/")
+	) {
+		throw fail("internalPath must start with '/'");
+	}
+	if (row.stripPath === true && (!row.path || row.path === "/")) {
+		throw fail("strip path needs a path other than '/'");
+	}
+	if (
+		row.port !== undefined &&
+		row.port !== null &&
+		(!Number.isInteger(row.port) ||
+			(row.port as number) < 1 ||
+			(row.port as number) > 65535)
+	) {
+		throw fail("the port must be between 1 and 65535");
+	}
+	if (
+		row.certificateType !== undefined &&
+		!["letsencrypt", "none", "custom"].includes(String(row.certificateType))
+	) {
+		throw fail("unknown certificate type");
+	}
+	if (row.https === true && !row.certificateType) {
+		throw fail("certificateType is required with https");
+	}
+	if (row.certificateType === "custom" && !row.customCertResolver) {
+		throw fail("a custom certificate needs its resolver");
+	}
+	if (
+		row.middlewares !== undefined &&
+		row.middlewares !== null &&
+		(!Array.isArray(row.middlewares) ||
+			row.middlewares.some((item) => typeof item !== "string"))
+	) {
+		throw fail("middlewares must be a list of names");
+	}
+	if (
+		type === "compose" &&
+		(typeof row.serviceName !== "string" || !row.serviceName)
+	) {
+		throw fail("a compose domain needs its service name");
+	}
+	const result = omit(row, DOMAIN_INSTANCE_FIELDS);
+	result.host = host;
+	result.domainType = type === "compose" ? "compose" : "application";
+	return result;
+};
+
+// Every domain of the bundle, checked before anything is written (the instance
+// restriction included, as createDomain does).
+const validateBundleDomains = async (
+	payload: BundlePayload,
+	appNameMap: Record<string, string>,
+) => {
+	for (const service of payload.services) {
+		for (const row of (service.domains as Row[] | undefined) ?? []) {
+			const prepared = prepareDomainRow(
+				service.kind,
+				String(service.name),
+				row,
+				appNameMap,
+			);
+			const restriction = await validateDomainRestriction(
+				String(prepared.host),
+			);
+			if (!restriction.valid) {
+				throw domainRowError(
+					String(service.name),
+					String(prepared.host),
+					restriction.error ?? "the domain is not allowed",
+				);
+			}
+		}
+	}
+};
+
 const SOURCE_IP_HOST = /-\d{1,3}(?:-\d{1,3}){3}\.(?:sslip\.io|traefik\.me)$/;
 
 const importedProjectName = async (
@@ -287,8 +423,9 @@ const insertChildren = async (
 		);
 
 	if (childKeysOf(type).includes("domains")) {
-		for (const row of rows("domains")) {
-			const host = replaceAppNames(String(row.host), appNameMap);
+		for (const source of rows("domains")) {
+			const row = prepareDomainRow(type, name, source, appNameMap);
+			const host = String(row.host);
 			const route = `${host}${(row.path as string | null) ?? "/"}`;
 			const conflict = ctx.usedRoutes.has(route);
 			if (conflict && row.enabled !== false) {
@@ -310,7 +447,7 @@ const insertChildren = async (
 				);
 			}
 			await tx.insert(domains).values({
-				...omit(row, ["domainId", "uniqueConfigKey", "previewDeploymentId"]),
+				...row,
 				host,
 				enabled: conflict || forwardAuth ? false : row.enabled,
 				forwardAuthEnabled: false,
@@ -506,9 +643,10 @@ export const importBundle = async (
 		options.organizationId,
 		String(payload.project.name ?? "project"),
 	);
+	await validateBundleDomains(payload, appNameMap);
 	const hosts = payload.services.flatMap((service) =>
 		((service.domains as Row[] | undefined) ?? []).map((domain) =>
-			replaceAppNames(String(domain.host), appNameMap),
+			replaceAppNames(String(domain.host), appNameMap).trim().toLowerCase(),
 		),
 	);
 	const [usedPorts, usedRoutes] = await Promise.all([
