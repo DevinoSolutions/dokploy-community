@@ -3,19 +3,14 @@
 # cannot be called from this public one. Check 2 (stale override floors) is
 # not included.
 #
-# Ignored advisories live in package.json (pnpm.auditConfig.ignoreGhsas):
-# - GHSA-fc5q-39xc-vjpf (picomatch ReDoS, high), added 2026-11-17: no patched
-#   release exists (every version up to 4.0.7 is affected). It reaches the tree
-#   through vite (build time) and micromatch. micromatch runs on the server:
-#   packages/server/src/utils/watch-paths/should-deploy.ts matches a service's
-#   watch paths against the file list of a git webhook. Watch paths are now
-#   refused at the API when they hold extglob, brace or other slow syntax
-#   (utils/watch-paths/validate-watch-paths.ts), and should-deploy.ts re-checks
-#   stored rows and matches with noextglob/nobrace. The mute is DATED: its
-#   expiry and reason sit in package.json `auditIgnoreExpiry`, and the "Check
-#   dated audit mutes" step fails this job once the date passes (or when the entry is
-#   missing a reason, malformed or more than 30 days out). Remove the ignore
-#   and raise picomatch once a fixed release is out (micromatch/picomatch#194).
+# Ignored advisories live in package.json (pnpm.auditConfig.ignoreGhsas).
+# None are ignored today. GHSA-fc5q-39xc-vjpf (picomatch ReDoS) was muted from
+# 2026-11-17 to 2026-12-01; GitHub withdrew it on 2026-11-18, so the mute was
+# removed when it expired. The watch-path validation added for it stays
+# (utils/watch-paths/validate-watch-paths.ts, should-deploy.ts). A new ignore
+# needs a dated `auditIgnoreExpiry` entry in package.json; the "Check dated
+# audit mutes" step fails this job once the date passes (or when the entry is
+# missing a reason, malformed or more than 30 days out).
 # GHSA-vfj7-8cjw-p6xm (braces) is no longer ignored: GitHub withdrew it on
 # 2026-10-23 and the npm advisory feed no longer reports it.
 # Every ignore needs an auditIgnoreExpiry entry; an undated one fails the job.
