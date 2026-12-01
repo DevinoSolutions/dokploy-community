@@ -1141,20 +1141,30 @@ export const getCreateFilesCommand = async ({
 	});
 	if (stagedPaths.length > 0) onStaged?.(stagedPaths);
 
+	// A container or a repository can plant a symlink in the files directory, and
+	// `cat >` and `mkdir -p` follow it. Each entry is checked first (the target
+	// itself and the deepest existing parent must stay inside `outputPath`), in a
+	// subshell so a refusal runs the cleanup that removes the staged files.
+	// The copy stays `cat >`, not a renamed temporary file: a bind-mounted file
+	// keeps its inode, so a running container sees the new content.
+	const qOutputPath = quote([outputPath]);
+	const refusal = "❌ Error: Could not write a file mount";
 	let stagedIndex = 0;
-	let command = "";
+	let command = entries.length > 0 ? `mkdir -p ${qOutputPath};` : "";
 	for (const entry of entries) {
+		const guard = `( ${getSymlinkEscapeGuard(outputPath, entry.fullPath)} )`;
 		if (entry.isDirectory) {
-			command += `mkdir -p ${quote([entry.fullPath])};`;
+			command += `
+		{ ${guard} && mkdir -p ${quote([entry.fullPath])}; } || { rm -f ${quote(stagedPaths.slice(stagedIndex))}; echo "${refusal}"; exit 1; };`;
 			continue;
 		}
 		const qFullPath = quote([entry.fullPath]);
-		const makeDirectory = `mkdir -p ${quote([path.dirname(entry.fullPath)])}`;
+		const makeDirectory = `${guard} && mkdir -p ${quote([path.dirname(entry.fullPath)])}`;
 		command += `
 		${getInstallStagedFileCommand({
 			staged: stagedPaths[stagedIndex] as string,
 			destination: entry.fullPath,
-			failureMessage: "❌ Error: Could not write a file mount",
+			failureMessage: refusal,
 			prepare: replaceDirectory
 				? `${makeDirectory} && { if [ -d ${qFullPath} ]; then rm -rf ${qFullPath}; fi; }`
 				: makeDirectory,
