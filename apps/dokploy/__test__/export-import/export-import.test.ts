@@ -48,6 +48,7 @@ import {
 	encryptPayload,
 	exportProject,
 	importBundle,
+	previewBundle,
 	readBundle,
 	replaceAppNames,
 } from "@dokploy/server/services/project-export-import";
@@ -609,6 +610,43 @@ describe("importBundle", () => {
 				customEntrypoint: "websecure",
 				middlewares: ["auth", "rate-limit@file"],
 			});
+		});
+
+		it("warns about dropped Cloudflare and DoDomain bindings, in the preview and on import", async () => {
+			const payload = await withDomain({
+				publishToCloudflare: true,
+				cloudflareId: "cf-other-org",
+				enableCloudflareAccess: true,
+				dodomainConnectionId: "dc",
+			});
+			const preview = previewBundle("2026-12-02T00:00:00.000Z", payload);
+			const previewText = preview.warnings.join("\n");
+			expect(previewText).toMatch(/shop\.example\.com/);
+			expect(previewText).toMatch(
+				/Cloudflare tunnel and Cloudflare Access and DoDomain connection binding/,
+			);
+
+			const { db } = fakeImportDb({});
+			const result = await importBundle(db, payload, {
+				organizationId: "org",
+				serverId: null,
+			});
+			expect(result.warnings.join("\n")).toMatch(
+				/shop\.example\.com.*Cloudflare tunnel.*not transferred/,
+			);
+		});
+
+		it("adds no binding warning for a plain domain", async () => {
+			const payload = await withDomain({});
+			expect(
+				previewBundle("2026-12-02T00:00:00.000Z", payload).warnings.join("\n"),
+			).not.toMatch(/binding/);
+			const { db } = fakeImportDb({});
+			const result = await importBundle(db, payload, {
+				organizationId: "org",
+				serverId: null,
+			});
+			expect(result.warnings.join("\n")).not.toMatch(/binding/);
 		});
 
 		it("refuses a host the instance domain restriction does not allow", async () => {

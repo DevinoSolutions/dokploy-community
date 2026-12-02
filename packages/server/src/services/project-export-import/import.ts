@@ -91,6 +91,24 @@ export const readBundle = async (
 	return { exportedAt: envelope.data.exportedAt, payload: payload.data };
 };
 
+// One warning per domain that carried a Cloudflare or DoDomain binding: the
+// import drops them, and the preview says so before the user confirms.
+const bindingWarnings = (payload: BundlePayload): string[] =>
+	payload.services.flatMap((service) =>
+		((service.domains as Row[] | undefined) ?? []).flatMap((row) => {
+			const dropped = droppedDomainBindings(row);
+			return dropped.length > 0
+				? [
+						droppedDomainBindingWarning(
+							String(service.name),
+							String(row.host ?? ""),
+							dropped,
+						),
+					]
+				: [];
+		}),
+	);
+
 export const previewBundle = (
 	exportedAt: string,
 	payload: BundlePayload,
@@ -103,7 +121,7 @@ export const previewBundle = (
 			.filter((service) => service.environmentId === env.environmentId)
 			.map((service) => ({ name: service.name, type: service.kind })),
 	})),
-	warnings: payload.warnings,
+	warnings: [...payload.warnings, ...bindingWarnings(payload)],
 });
 
 const regenerateAppName = (type: string, oldAppName: string): string => {
@@ -199,6 +217,36 @@ const DOMAIN_INSTANCE_FIELDS = [
 	"dnsVerificationStatus",
 	"dnsVerifiedAt",
 ];
+
+// The bindings of a domain row that DOMAIN_INSTANCE_FIELDS removes and that
+// the user would have to set up again, as labels for a warning.
+export const droppedDomainBindings = (row: Row): string[] => {
+	const dropped: string[] = [];
+	if (
+		row.publishToCloudflare === true ||
+		row.cloudflareId ||
+		row.cloudflareTunnelId
+	) {
+		dropped.push("Cloudflare tunnel");
+	}
+	if (
+		row.enableCloudflareAccess === true ||
+		row.cloudflareAccessApplicationId
+	) {
+		dropped.push("Cloudflare Access");
+	}
+	if (row.dodomainConnectionId || row.dodomainSessionId) {
+		dropped.push("DoDomain connection");
+	}
+	return dropped;
+};
+
+export const droppedDomainBindingWarning = (
+	serviceName: string,
+	host: string,
+	bindings: string[],
+): string =>
+	`Domain ${host} on "${serviceName}" had a ${bindings.join(" and ")} binding, which is not transferred; set it up again on this instance.`;
 
 const domainRowError = (name: string, host: string, message: string) =>
 	new BundleFormatError(`Domain "${host}" on "${name}" is invalid: ${message}`);
@@ -454,6 +502,10 @@ const insertChildren = async (
 		for (const source of rows("domains")) {
 			const row = prepareDomainRow(type, name, source, appNameMap);
 			const host = String(row.host);
+			const dropped = droppedDomainBindings(source);
+			if (dropped.length > 0) {
+				warnings.push(droppedDomainBindingWarning(name, host, dropped));
+			}
 			const route = `${host}${(row.path as string | null) ?? "/"}`;
 			const conflict = ctx.usedRoutes.has(route);
 			if (conflict && row.enabled !== false) {
