@@ -8,6 +8,47 @@ export const domainPath = z
 		"Path must start with '/' and cannot contain spaces, backticks or '$'",
 	);
 
+// customEntrypoint is interpolated into a compose label KEY
+// (traefik.http.routers.<name>-<entrypoint>...), and the cert resolver and the
+// middleware references into label values and Traefik file config, so they are
+// plain tokens: no dots, equals signs, slashes, quotes, backticks, commas or
+// whitespace that could start another label or rule.
+const TOKEN = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
+export const DOMAIN_TOKEN_REGEX = new RegExp(`^${TOKEN}$`);
+export const DOMAIN_MIDDLEWARE_REF_REGEX = new RegExp(
+	`^${TOKEN}(@[A-Za-z0-9_-]{1,32})?$`,
+);
+
+// "" stays valid for both: the forms send it when nothing is picked, and the
+// renderers treat it like no value (default entrypoint, no resolver).
+export const domainEntrypoint = z.union([
+	z.literal(""),
+	z
+		.string()
+		.regex(
+			DOMAIN_TOKEN_REGEX,
+			"Entrypoint must start with a letter or digit and contain only letters, digits, '-' and '_' (max 64)",
+		),
+]);
+
+export const domainCertResolver = z.union([
+	z.literal(""),
+	z
+		.string()
+		.regex(
+			DOMAIN_TOKEN_REGEX,
+			"Certificate resolver must start with a letter or digit and contain only letters, digits, '-' and '_' (max 64)",
+		),
+]);
+
+// A Traefik middleware reference: "name" or "name@provider" (rate-limit@file).
+export const domainMiddlewareRef = z
+	.string()
+	.regex(
+		DOMAIN_MIDDLEWARE_REF_REGEX,
+		"Middleware must be a name such as 'auth' or 'auth@file' (letters, digits, '-' and '_', optional @provider)",
+	);
+
 export const domain = z
 	.object({
 		host: z
@@ -39,8 +80,9 @@ export const domain = z
 			.optional(),
 		https: z.boolean().optional(),
 		certificateType: z.enum(["letsencrypt", "none", "custom"]).optional(),
-		customCertResolver: z.string(),
-		middlewares: z.array(z.string()).optional(),
+		customEntrypoint: domainEntrypoint.nullish(),
+		customCertResolver: domainCertResolver,
+		middlewares: z.array(domainMiddlewareRef).optional(),
 	})
 	.superRefine((input, ctx) => {
 		if (input.https && !input.certificateType) {
@@ -118,9 +160,10 @@ export const domainCompose = z
 			.optional(),
 		https: z.boolean().optional(),
 		certificateType: z.enum(["letsencrypt", "none", "custom"]).optional(),
-		customCertResolver: z.string(),
+		customEntrypoint: domainEntrypoint.nullish(),
+		customCertResolver: domainCertResolver,
 		serviceName: z.string().min(1, { message: "Service name is required" }),
-		middlewares: z.array(z.string()).optional(),
+		middlewares: z.array(domainMiddlewareRef).optional(),
 	})
 	.superRefine((input, ctx) => {
 		if (input.https && !input.certificateType) {

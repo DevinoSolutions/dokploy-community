@@ -21,7 +21,12 @@ import {
 	buildAppName,
 	VOLUME_NAME_REGEX,
 } from "@dokploy/server/db/schema/utils";
-import { domainPath } from "@dokploy/server/db/validations/domain";
+import {
+	domainCertResolver,
+	domainEntrypoint,
+	domainMiddlewareRef,
+	domainPath,
+} from "@dokploy/server/db/validations/domain";
 import { findApplicationById } from "@dokploy/server/services/application";
 import { createFileMount } from "@dokploy/server/services/mount";
 import {
@@ -265,6 +270,29 @@ export const prepareDomainRow = (
 			row.middlewares.some((item) => typeof item !== "string"))
 	) {
 		throw fail("middlewares must be a list of names");
+	}
+	// Same token charset as the domain API: the entrypoint becomes part of a
+	// compose label key, the resolver and the middleware names part of label
+	// values and router config.
+	for (const [field, schema] of [
+		["customEntrypoint", domainEntrypoint],
+		["customCertResolver", domainCertResolver],
+	] as const) {
+		const value = row[field];
+		if (value === undefined || value === null) continue;
+		if (!schema.safeParse(value).success) {
+			throw fail(
+				`${field} can only contain letters, digits, '-' and '_' (max 64 characters)`,
+			);
+		}
+	}
+	if (
+		Array.isArray(row.middlewares) &&
+		row.middlewares.some((item) => !domainMiddlewareRef.safeParse(item).success)
+	) {
+		throw fail(
+			"middlewares must be names such as 'auth' or 'auth@file' (letters, digits, '-' and '_')",
+		);
 	}
 	if (
 		type === "compose" &&

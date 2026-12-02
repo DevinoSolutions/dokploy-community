@@ -571,6 +571,14 @@ describe("importBundle", () => {
 			["an internalPath without a slash", { internalPath: "a" }],
 			["a strip path without a path", { stripPath: true, path: "/" }],
 			["a port out of range", { port: 70000 }],
+			[
+				"an entrypoint that injects a label",
+				{ customEntrypoint: "web.rule=Host(`x`)" },
+			],
+			["an entrypoint with a space", { customEntrypoint: "web secure" }],
+			["a resolver with an equals sign", { customCertResolver: "le=1" }],
+			["a middleware with a comma", { middlewares: ["a,b@file"] }],
+			["a middleware with whitespace", { middlewares: ["auth file"] }],
 		])("refuses %s and writes nothing", async (_label, patch) => {
 			const { db, insertsInto } = fakeImportDb({});
 			await expect(
@@ -582,6 +590,25 @@ describe("importBundle", () => {
 			expect(insertsInto(projects)).toHaveLength(0);
 			expect(insertsInto(domains)).toHaveLength(0);
 			expect(insertsInto(applications)).toHaveLength(0);
+		});
+
+		it("accepts plain entrypoint, resolver and middleware tokens", async () => {
+			const { db, insertsInto } = fakeImportDb({});
+			await importBundle(
+				db,
+				await withDomain({
+					customEntrypoint: "websecure",
+					customCertResolver: "my-resolver",
+					certificateType: "custom",
+					https: true,
+					middlewares: ["auth", "rate-limit@file"],
+				}),
+				{ organizationId: "org", serverId: null },
+			);
+			expect(insertsInto(domains)[0]).toMatchObject({
+				customEntrypoint: "websecure",
+				middlewares: ["auth", "rate-limit@file"],
+			});
 		});
 
 		it("refuses a host the instance domain restriction does not allow", async () => {
