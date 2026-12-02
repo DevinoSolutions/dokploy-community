@@ -108,6 +108,16 @@ const rateLimited = (tryAgainInMs: number) => ({
 	},
 });
 
+/** What the plugin returns once the key's usage quota (`remaining`) is spent. */
+const usageExceeded = () => ({
+	valid: false,
+	key: null,
+	error: {
+		message: "API Key has reached its usage limit",
+		code: "USAGE_EXCEEDED",
+	},
+});
+
 /** What the plugin returns for an unknown key. */
 const invalidKey = () => ({
 	valid: false,
@@ -239,6 +249,49 @@ describe("a throttled API key answers 429, not 401", () => {
 		expect(res.statusCode).toBe(429);
 		expect(res.headers["retry-after"]).toBe("1");
 		expect(String(warn.mock.calls[0]?.[0])).toContain("keyId=unknown");
+	});
+
+	// T-23087: the plugin raises USAGE_EXCEEDED as TOO_MANY_REQUESTS too; mapping
+	// it to a 401 made MCP and CI clients drop credentials that were still good.
+	it("a spent usage quota answers 429 with the time to the next refill when the key has one", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-12-02T10:00:00Z"));
+		try {
+			verifyApiKey.mockResolvedValue(usageExceeded());
+			apikeyFindFirst.mockResolvedValue({
+				id: KEY_ID,
+				refillInterval: 3_600_000,
+				refillAmount: 100,
+				lastRefillAt: new Date("2026-12-02T09:30:00Z"),
+				createdAt: new Date("2026-01-01T00:00:00Z"),
+			} as never);
+			const res = makeRes();
+
+			await restHandler(
+				makeReq("/api/application.one?applicationId=a") as never,
+				res as never,
+			);
+
+			expect(res.statusCode).toBe(429);
+			expect(res.headers["retry-after"]).toBe("1800");
+			expect(res.body).toMatchObject({ code: "RATE_LIMITED" });
+			expect(String(warn.mock.calls[0]?.[0])).toContain("keyId=abcdef12");
+			expect(String(warn.mock.calls[0]?.[0])).not.toContain(RAW_KEY);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("a spent usage quota without a refill schedule still answers 429, with a fixed pause", async () => {
+		verifyApiKey.mockResolvedValue(usageExceeded());
+		apikeyFindFirst.mockResolvedValue({ id: KEY_ID } as never);
+		const res = makeRes();
+
+		await trpcHandler(makeReq("/api/trpc/user.get") as never, res as never);
+
+		expect(verifyApiKey).toHaveBeenCalledTimes(1);
+		expect(res.statusCode).toBe(429);
+		expect(res.headers["retry-after"]).toBe("60");
 	});
 
 	it("createTRPCContext (websocket/other callers) throws TOO_MANY_REQUESTS and sets Retry-After", async () => {
