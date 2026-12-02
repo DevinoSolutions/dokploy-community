@@ -1034,6 +1034,51 @@ export const getSymlinkEscapeGuard = (basePath: string, fullPath: string) => {
 `;
 };
 
+/**
+ * Shell function (defined once per script) that writes a staged file into a
+ * directory without a check-then-write gap on the path: it creates the
+ * directory, `cd`s into it, takes the real directory of that cwd (`pwd -P`
+ * reports the inode we are in, so it cannot be swapped afterwards) and
+ * verifies it is inside the files directory, refuses when the final component
+ * is a symlink, then writes relative to that cwd. Where `dd` supports
+ * `oflag=nofollow` (probed on the host that runs the script: busybox, alpine
+ * and BSD may lack it) the open itself refuses a link; otherwise the plain `dd`
+ * copy keeps the `-L` check right before it. The write is in place (no
+ * rename), so an existing file keeps its inode and mode and a running
+ * container's bind mount sees the new content.
+ * Arguments: staged file, directory, file name, real files directory, and 1 to
+ * remove a directory sitting where the file goes.
+ */
+export const GUARDED_FILE_WRITE_FUNCTION = `__mount_put() {
+mkdir -p "$2" && cd "$2" || return 1
+case "$(pwd -P)/" in "$4/"*) ;; *) echo "Directory is outside the files directory" >&2; return 1;; esac
+[ ! -L "./$3" ] || { echo "Refusing to write through a symlink" >&2; return 1; }
+[ "$5" = 1 ] && [ -d "./$3" ] && rm -rf "./$3"
+o=; dd if=/dev/null of=/dev/null count=0 oflag=nofollow 2>/dev/null && o=oflag=nofollow
+dd if="$1" of="./$3" bs=64k $o 2>/dev/null
+}`;
+
+/**
+ * The write of one staged file, to run after GUARDED_FILE_WRITE_FUNCTION is
+ * defined. It runs in a subshell (the function `cd`s), after the entry's
+ * symlink guard has set `real_base`.
+ */
+export const getGuardedFileWriteCommand = ({
+	basePath,
+	fullPath,
+	staged,
+	replaceDirectory = false,
+}: {
+	basePath: string;
+	fullPath: string;
+	staged: string;
+	replaceDirectory?: boolean;
+}) => {
+	const target = path.resolve(fullPath);
+	return `( ${getSymlinkEscapeGuard(basePath, target)}
+	__mount_put ${quote([staged])} ${quote([path.dirname(target)])} ${quote([path.basename(target)])} "$real_base" ${replaceDirectory ? 1 : 0}; )`;
+};
+
 export const createFile = async (
 	outputPath: string,
 	filePath: string,
@@ -1145,12 +1190,18 @@ export const getCreateFilesCommand = async ({
 	// `cat >` and `mkdir -p` follow it. Each entry is checked first (the target
 	// itself and the deepest existing parent must stay inside `outputPath`), in a
 	// subshell so a refusal runs the cleanup that removes the staged files.
-	// The copy stays `cat >`, not a renamed temporary file: a bind-mounted file
-	// keeps its inode, so a running container sees the new content.
+	// Files are then written relative to the verified directory and refused when
+	// the final component is a link, so the check and the write no longer meet
+	// on a path (GUARDED_FILE_WRITE_FUNCTION). The copy stays in place, not a
+	// renamed temporary file: a bind-mounted file keeps its inode, so a running
+	// container sees the new content.
 	const qOutputPath = quote([outputPath]);
 	const refusal = "❌ Error: Could not write a file mount";
 	let stagedIndex = 0;
 	let command = entries.length > 0 ? `mkdir -p ${qOutputPath};` : "";
+	if (toStage.length > 0)
+		command += `
+		${GUARDED_FILE_WRITE_FUNCTION}`;
 	for (const entry of entries) {
 		const guard = `( ${getSymlinkEscapeGuard(outputPath, entry.fullPath)} )`;
 		if (entry.isDirectory) {
@@ -1158,16 +1209,19 @@ export const getCreateFilesCommand = async ({
 		{ ${guard} && mkdir -p ${quote([entry.fullPath])}; } || { rm -f ${quote(stagedPaths.slice(stagedIndex))}; echo "${refusal}"; exit 1; };`;
 			continue;
 		}
-		const qFullPath = quote([entry.fullPath]);
-		const makeDirectory = `${guard} && mkdir -p ${quote([path.dirname(entry.fullPath)])}`;
 		command += `
 		${getInstallStagedFileCommand({
 			staged: stagedPaths[stagedIndex] as string,
 			destination: entry.fullPath,
 			failureMessage: refusal,
-			prepare: replaceDirectory
-				? `${makeDirectory} && { if [ -d ${qFullPath} ]; then rm -rf ${qFullPath}; fi; }`
-				: makeDirectory,
+			// The guard, the cd and the write happen in one subshell, relative to
+			// the verified directory (see GUARDED_FILE_WRITE_FUNCTION).
+			write: getGuardedFileWriteCommand({
+				basePath: outputPath,
+				fullPath: entry.fullPath,
+				staged: stagedPaths[stagedIndex] as string,
+				replaceDirectory,
+			}),
 			// A failed write stops the script: the rest never get consumed.
 			alsoRemove: stagedPaths,
 		})}
