@@ -275,6 +275,9 @@ describe("a throttled API key answers 429, not 401", () => {
 			expect(res.statusCode).toBe(429);
 			expect(res.headers["retry-after"]).toBe("1800");
 			expect(res.body).toMatchObject({ code: "RATE_LIMITED" });
+			const message = (res.body as { message: string }).message;
+			expect(message).toContain("usage quota");
+			expect(message).not.toContain("Rate limit exceeded");
 			expect(String(warn.mock.calls[0]?.[0])).toContain("keyId=abcdef12");
 			expect(String(warn.mock.calls[0]?.[0])).not.toContain(RAW_KEY);
 		} finally {
@@ -282,16 +285,16 @@ describe("a throttled API key answers 429, not 401", () => {
 		}
 	});
 
-	it("a spent usage quota without a refill schedule still answers 429, with a fixed pause", async () => {
+	it("a spent usage quota without a refill schedule is an invalid key: the plugin deleted it", async () => {
 		verifyApiKey.mockResolvedValue(usageExceeded());
 		apikeyFindFirst.mockResolvedValue({ id: KEY_ID } as never);
 		const res = makeRes();
 
-		await trpcHandler(makeReq("/api/trpc/user.get") as never, res as never);
+		await restHandler(makeReq("/api/application.one") as never, res as never);
 
 		expect(verifyApiKey).toHaveBeenCalledTimes(1);
-		expect(res.statusCode).toBe(429);
-		expect(res.headers["retry-after"]).toBe("60");
+		expect(res.statusCode).toBe(401);
+		expect(res.headers["retry-after"]).toBeUndefined();
 	});
 
 	it("createTRPCContext (websocket/other callers) throws TOO_MANY_REQUESTS and sets Retry-After", async () => {

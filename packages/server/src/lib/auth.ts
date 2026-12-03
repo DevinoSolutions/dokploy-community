@@ -1117,6 +1117,8 @@ export type ApiKeyVerification =
 	| {
 			status: "rate_limited";
 			retryAfterSeconds: number;
+			/** "usage": the key's usage quota is spent (it refills); default is the rate limit. */
+			reason?: "usage";
 			/** First 8 characters of the key id, for logs. Never the key itself. */
 			keyIdPrefix?: string;
 	  };
@@ -1149,20 +1151,17 @@ const lookupThrottledKey = async (apiKey: string) => {
 
 /**
  * Seconds until a key whose usage quota (`remaining`) is spent gets its
- * refill, when it has a schedule. A key without one is deleted by the plugin on
- * the call that finds it spent and will not come back, so the fallback is only
- * a polite pause before the client sees a plain 401.
+ * refill, or null when it has no refill schedule: the plugin deletes such a
+ * key on the call that finds it spent and it never comes back, so it is a
+ * lost login (401), not a "retry later".
  */
-const USAGE_EXCEEDED_FALLBACK_RETRY_SECONDS = 60;
 const usageRetryAfterSeconds = (
 	row: Awaited<ReturnType<typeof lookupThrottledKey>>,
 	now = Date.now(),
-) => {
-	if (!row?.refillInterval || !row.refillAmount) {
-		return USAGE_EXCEEDED_FALLBACK_RETRY_SECONDS;
-	}
+): number | null => {
+	if (!row?.refillInterval || !row.refillAmount) return null;
 	const last = new Date(row.lastRefillAt ?? row.createdAt).getTime();
-	if (!Number.isFinite(last)) return USAGE_EXCEEDED_FALLBACK_RETRY_SECONDS;
+	if (!Number.isFinite(last)) return null;
 	return Math.max(1, Math.ceil((last + row.refillInterval - now) / 1000));
 };
 
@@ -1202,14 +1201,19 @@ export const verifyApiKeyDetailed = async (
 					keyIdPrefix: (await lookupThrottledKey(apiKey))?.id.slice(0, 8),
 				};
 			}
-			// A spent usage quota is the plugin's own 429 (TOO_MANY_REQUESTS): the key
-			// is genuine, so it must not read as a lost login (401) to a client that
-			// would then drop its auth, the way a throttled key once did (T-15019).
+			// A spent usage quota is the plugin's own 429 (TOO_MANY_REQUESTS). While
+			// the key has a refill schedule it is a genuine key that comes back, so it
+			// must not read as a lost login (401) to a client that would then drop its
+			// auth, the way a throttled key once did (T-15019). Without a schedule the
+			// plugin deletes the key: that stays an invalid key.
 			if (code === "USAGE_EXCEEDED") {
 				const row = await lookupThrottledKey(apiKey);
+				const retryAfterSeconds = usageRetryAfterSeconds(row);
+				if (retryAfterSeconds === null) return { status: "invalid" };
 				return {
 					status: "rate_limited",
-					retryAfterSeconds: usageRetryAfterSeconds(row),
+					reason: "usage",
+					retryAfterSeconds,
 					keyIdPrefix: row?.id.slice(0, 8),
 				};
 			}
@@ -1261,6 +1265,7 @@ export const verifyApiKeyDetailed = async (
 export type RateLimitedRequest = {
 	rateLimited: true;
 	retryAfterSeconds: number;
+	reason?: "usage";
 	keyIdPrefix?: string;
 };
 
@@ -1279,6 +1284,7 @@ export const validateRequestDetailed = async (request: IncomingMessage) => {
 			const throttled: RateLimitedRequest = {
 				rateLimited: true,
 				retryAfterSeconds: verification.retryAfterSeconds,
+				reason: verification.reason,
 				keyIdPrefix: verification.keyIdPrefix,
 			};
 			return throttled;
