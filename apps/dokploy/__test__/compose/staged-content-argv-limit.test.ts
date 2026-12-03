@@ -1,4 +1,6 @@
 import {
+	chmodSync,
+	chownSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -145,7 +147,11 @@ import {
 	removeStagedFiles,
 	stageFiles,
 } from "@dokploy/server/utils/docker/staging";
-import { getCreateFilesCommand } from "@dokploy/server/utils/docker/utils";
+import {
+	GUARDED_FILE_WRITE_FUNCTION,
+	getCreateFileCommand,
+	getCreateFilesCommand,
+} from "@dokploy/server/utils/docker/utils";
 import { ExecError } from "@dokploy/server/utils/process/ExecError";
 import { getCreateComposeFileCommand } from "@dokploy/server/utils/providers/raw";
 
@@ -372,11 +378,13 @@ describe("file mounts (getCreateFilesCommand)", () => {
 		for (const [, path] of mocks.writeFileRemote.mock.calls) {
 			expect(path as string).not.toContain("/files/");
 		}
+		// Written relative to the verified directory: base, staged file, directory
+		// below the base, name, replace mode. Directory entries get no file name.
 		expect(command).toContain(
-			"cat /etc/dokploy/compose/big-app/.dokploy-stage-mount-dep-1-0 > /etc/dokploy/compose/big-app/files/a.env",
+			`__mount_put /etc/dokploy/compose/big-app/files /etc/dokploy/compose/big-app/.dokploy-stage-mount-dep-1-0 '' a.env 0`,
 		);
 		expect(command).toContain(
-			"mkdir -p /etc/dokploy/compose/big-app/files/conf",
+			`__mount_put /etc/dokploy/compose/big-app/files '' conf '' 0`,
 		);
 	});
 
@@ -387,8 +395,9 @@ describe("file mounts (getCreateFilesCommand)", () => {
 			files: [{ filePath: "a b/$(touch pwned).env", content: "x=1\n" }],
 			deploymentId: "dep 1; reboot",
 		});
+		// The directory and the name are separate quoted words.
 		expect(command).toContain(
-			"'/etc/dokploy/compose/big-app/files/a b/$(touch pwned).env'",
+			"/.dokploy-stage-mount-dep1reboot-0 'a b' '$(touch pwned).env' 0",
 		);
 		expect(mocks.writeFileRemote.mock.calls[0]![1]).toBe(
 			"/etc/dokploy/compose/big-app/.dokploy-stage-mount-dep1reboot-0",
@@ -583,11 +592,16 @@ describe("staged content in a real shell", () => {
 			],
 			deploymentId: "dep-g",
 		});
-		expect(command.match(/real_base=/g)).toHaveLength(3);
-		expect(command.match(/Path escapes its base directory/g)).toHaveLength(6);
-		expect(command).toContain(`real_base="$(cd ${outputPath} && pwd -P)"`);
-		// The guard runs before the copy of each file.
-		expect(command.indexOf("real_base=")).toBeLessThan(command.indexOf("cat "));
+		// Every entry goes through the guarded function, in a subshell, from the
+		// files directory; the function defines the checks once.
+		expect(
+			command.match(/\( __mount_put \/etc\/dokploy\/compose\/big-app\/files /g),
+		).toHaveLength(3);
+		expect(command.match(/__mount_put\(\) \{/g)).toHaveLength(1);
+		expect(command).toContain("pwd -P");
+		expect(command).not.toContain(
+			"mkdir -p /etc/dokploy/compose/big-app/files/",
+		);
 	});
 
 	// A container can plant a link in the bind-mounted files directory; the write
@@ -646,6 +660,291 @@ echo should-not-run`);
 			// The staged files of the refused scripts are gone, the rest untouched.
 			expect(stagedIn(`${tmp}/compose/big-app`)).toEqual([]);
 			expect(readdirSync(outside).sort()).toEqual(["victim"]);
+		},
+	);
+
+	// The check on the path and the write used to be two steps: the write now runs
+	// relative to the verified directory and refuses a link as the final component
+	// (T-23087), with and without dd oflag=nofollow on the host.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"refuses a final component that is a symlink, even one that stays inside the files directory",
+		async () => {
+			const filesDir = `${tmp}/compose/big-app/files`;
+			const outside = `${tmp}/outside`;
+			mkdirSync(`${filesDir}/real`, { recursive: true });
+			mkdirSync(outside, { recursive: true });
+			writeFileSync(`${filesDir}/real/target.cfg`, "keep\n");
+			symlinkSync(`${filesDir}/real/target.cfg`, `${filesDir}/inside-link.cfg`);
+			symlinkSync(`${outside}/created`, `${filesDir}/dangling.cfg`);
+			const command = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files: [{ filePath: "inside-link.cfg", content: "pwned\n" }],
+				deploymentId: "dep-fl",
+			});
+			expect(command).toContain("pwd -P");
+			expect(command).toContain("Refusing to write through a symlink");
+			// The copy is written relative to the verified directory, not by path.
+			expect(command).toContain(`__mount_put ${filesDir} `);
+			expect(command).toContain(` '' inside-link.cfg 0`);
+			expect(command).toContain('dd if="$2" of="./$4"');
+
+			const withDd = run(`${command}
+echo should-not-run`);
+			expect(withDd.status).toBe(1);
+			expect(withDd.stdout).not.toContain("should-not-run");
+			expect(readFileSync(`${filesDir}/real/target.cfg`, "utf8")).toBe(
+				"keep\n",
+			);
+
+			// A dd without oflag=nofollow (busybox, alpine, BSD): the fallback copy
+			// still refuses the link through its -L check.
+			const noNofollow = command.replaceAll(
+				"oflag=nofollow",
+				"oflag=bogus-flag",
+			);
+			const fallback = run(`${noNofollow}
+echo should-not-run`);
+			expect(fallback.status).toBe(1);
+			expect(readFileSync(`${filesDir}/real/target.cfg`, "utf8")).toBe(
+				"keep\n",
+			);
+
+			const dangling = await getCreateFilesCommand({
+				outputPath: filesDir,
+				files: [{ filePath: "dangling.cfg", content: "pwned\n" }],
+				deploymentId: "dep-fd",
+			});
+			expect(run(dangling).status).toBe(1);
+			expect(
+				run(dangling.replaceAll("oflag=nofollow", "oflag=bogus-flag")).status,
+			).toBe(1);
+			expect(existsSync(`${outside}/created`)).toBe(false);
+			expect(stagedIn(`${tmp}/compose/big-app`)).toEqual([]);
+		},
+	);
+
+	// Writes work with and without dd oflag=nofollow. With it an existing file
+	// keeps its inode (a bind-mounted file must not be replaced); without it
+	// (busybox dd) the content goes to a new file moved over the target, never a
+	// plain dd.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"writes in place with and without dd oflag=nofollow, keeping the inode",
+		async () => {
+			const filesDir = `${tmp}/compose/big-app/files`;
+			mkdirSync(filesDir, { recursive: true });
+			writeFileSync(`${filesDir}/keep.cfg`, "old\n");
+			const inode = statSync(`${filesDir}/keep.cfg`).ino;
+			const build = (deploymentId: string, content: string) =>
+				getCreateFilesCommand({
+					outputPath: filesDir,
+					files: [
+						{ filePath: "keep.cfg", content },
+						{ filePath: "n/e w/f.cfg", content },
+					],
+					deploymentId,
+				});
+
+			const normal = await build("dep-w1", "one\n");
+			expect(run(normal).status).toBe(0);
+			expect(readFileSync(`${filesDir}/keep.cfg`, "utf8")).toBe("one\n");
+			// In place (same inode) where this host's dd has oflag=nofollow.
+			const probe = boundedSh(
+				[
+					"-c",
+					"dd if=/dev/null of=/dev/null count=0 oflag=nofollow 2>/dev/null",
+				],
+				{ encoding: "utf8" },
+			);
+			if (probe.status === 0) {
+				expect(statSync(`${filesDir}/keep.cfg`).ino).toBe(inode);
+			}
+
+			const fallback = (await build("dep-w2", "two\n")).replaceAll(
+				"oflag=nofollow",
+				"oflag=bogus-flag",
+			);
+			expect(run(fallback).status).toBe(0);
+			expect(readFileSync(`${filesDir}/keep.cfg`, "utf8")).toBe("two\n");
+			expect(readFileSync(`${filesDir}/n/e w/f.cfg`, "utf8")).toBe("two\n");
+			// Without nofollow the content is moved over the target, never copied
+			// with a plain dd: no temporary file is left behind.
+			expect(
+				readdirSync(filesDir).filter((name) => name.startsWith(".dokploy-put")),
+			).toEqual([]);
+			expect(stagedIn(`${tmp}/compose/big-app`)).toEqual([]);
+		},
+	);
+
+	// The race: the guard checks the path, then the write runs. The write must not
+	// act on the path again, so even with the guard out of the picture (a parent
+	// swapped for a link after the check) nothing is created outside. The old
+	// `mkdir -p <dir>` before the check made directories outside here.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"the write itself refuses a parent that is a link out, creating nothing outside",
+		() => {
+			const filesDir = `${tmp}/race/files`;
+			const outside = `${tmp}/race/outside`;
+			mkdirSync(filesDir, { recursive: true });
+			mkdirSync(outside, { recursive: true });
+			symlinkSync(outside, `${filesDir}/swapped`);
+			symlinkSync(`${outside}/nowhere`, `${filesDir}/dangling`);
+			writeFileSync(`${tmp}/race/staged`, "pwned\n");
+			const put = (
+				directory: string,
+				name: string,
+				staged = `${tmp}/race/staged`,
+			) =>
+				boundedSh(
+					[
+						"-c",
+						`${GUARDED_FILE_WRITE_FUNCTION}\n__mount_put ${filesDir} '${staged}' '${directory}' '${name}' 0`,
+					],
+					{ encoding: "utf8" },
+				);
+			for (const [directory, name] of [
+				["swapped", "a.cfg"],
+				["swapped/deeper/still", "a.cfg"],
+				["dangling/x", "a.cfg"],
+				["swapped/newdir", ""],
+				["..", "a.cfg"],
+			] as const) {
+				expect(put(directory, name).status, `${directory}/${name}`).not.toBe(0);
+			}
+			expect(readdirSync(outside)).toEqual([]);
+			// A parent that is a plain directory is created and written normally.
+			expect(put("fresh/er", "ok.cfg").status).toBe(0);
+			expect(readFileSync(`${filesDir}/fresh/er/ok.cfg`, "utf8")).toBe(
+				"pwned\n",
+			);
+		},
+	);
+
+	// The path taken where dd has no oflag=nofollow (busybox): content to a new
+	// file, moved over the target. It keeps mode and owner, says so in the log,
+	// never reuses a temporary name and leaves nothing behind on a failure.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"the no-nofollow write keeps mode and owner, reports the replace and cleans up",
+		() => {
+			const filesDir = `${tmp}/fallback/files`;
+			mkdirSync(`${filesDir}/sub`, { recursive: true });
+			writeFileSync(`${tmp}/fallback/staged`, "new\n");
+			const fallbackFn = GUARDED_FILE_WRITE_FUNCTION.replaceAll(
+				"oflag=nofollow",
+				"oflag=bogus-flag",
+			);
+			const put = (
+				directory: string,
+				name: string,
+				fn = fallbackFn,
+				staged = `${tmp}/fallback/staged`,
+				before = "",
+			) =>
+				boundedSh(
+					[
+						"-c",
+						`${fn}\ncd ${filesDir}\n${before}\n__mount_put ${filesDir} '${staged}' '${directory}' '${name}' 0`,
+					],
+					{ encoding: "utf8" },
+				);
+			const temps = () =>
+				readdirSync(`${filesDir}/sub`).filter((n) =>
+					n.startsWith(".dokploy-put"),
+				);
+
+			// An existing file: content replaced, mode kept, one visible log line.
+			writeFileSync(`${filesDir}/sub/keep.cfg`, "old\n", { mode: 0o640 });
+			chmodSync(`${filesDir}/sub/keep.cfg`, 0o640);
+			const replaced = put("sub", "keep.cfg");
+			expect(replaced.status).toBe(0);
+			expect(readFileSync(`${filesDir}/sub/keep.cfg`, "utf8")).toBe("new\n");
+			expect(statSync(`${filesDir}/sub/keep.cfg`).mode & 0o777).toBe(0o640);
+			expect(replaced.stdout).toContain(
+				"File mount sub/keep.cfg was replaced; recreate the container to pick up the new content.",
+			);
+			expect(temps()).toEqual([]);
+
+			// A file that did not exist: no log line.
+			const created = put("sub", "fresh.cfg");
+			expect(created.status).toBe(0);
+			expect(created.stdout).not.toContain("was replaced");
+			expect(readFileSync(`${filesDir}/sub/fresh.cfg`, "utf8")).toBe("new\n");
+
+			// Where dd has nofollow, the in-place write says nothing.
+			const probe = boundedSh(
+				[
+					"-c",
+					"dd if=/dev/null of=/dev/null count=0 oflag=nofollow 2>/dev/null",
+				],
+				{ encoding: "utf8" },
+			);
+			if (probe.status === 0) {
+				expect(
+					put("sub", "keep.cfg", GUARDED_FILE_WRITE_FUNCTION).stdout,
+				).not.toContain("was replaced");
+			}
+
+			// A temporary name left by an earlier call of the same shell is not reused.
+			writeFileSync(`${filesDir}/sub/keep.cfg`, "old\n");
+			const clash = put(
+				"sub",
+				"keep.cfg",
+				fallbackFn,
+				`${tmp}/fallback/staged`,
+				"cd sub; echo stale > ./.dokploy-put.$$.0; echo stale > ./.dokploy-put.$$.1; cd ..",
+			);
+			expect(clash.status).toBe(0);
+			expect(readFileSync(`${filesDir}/sub/keep.cfg`, "utf8")).toBe("new\n");
+			expect(temps().length).toBe(2);
+			for (const name of temps()) {
+				expect(readFileSync(`${filesDir}/sub/${name}`, "utf8")).toBe("stale\n");
+				rmSync(`${filesDir}/sub/${name}`);
+			}
+
+			// A failed copy (the source is missing): the target is untouched and no
+			// temporary file stays.
+			const failed = put("sub", "keep.cfg", fallbackFn, `${tmp}/fallback/none`);
+			expect(failed.status).not.toBe(0);
+			expect(readFileSync(`${filesDir}/sub/keep.cfg`, "utf8")).toBe("new\n");
+			expect(temps()).toEqual([]);
+
+			// Ownership is kept (only checkable as root, which can change it).
+			if (process.getuid?.() === 0) {
+				chownSync(`${filesDir}/sub/keep.cfg`, 1000, 1000);
+				expect(put("sub", "keep.cfg").status).toBe(0);
+				const after = statSync(`${filesDir}/sub/keep.cfg`);
+				expect([after.uid, after.gid]).toEqual([1000, 1000]);
+			}
+		},
+	);
+
+	// getCreateFileCommand decodes base64 in a pipe: a failed decode must stop the
+	// command, not write an empty or partial file.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"getCreateFileCommand fails when its content cannot be decoded, and writes when it can",
+		() => {
+			const filesDir = `${tmp}/static/app`;
+			const good = getCreateFileCommand(
+				filesDir,
+				"conf/nginx.conf",
+				"listen 80;",
+			);
+			expect(run(good).status).toBe(0);
+			expect(readFileSync(`${filesDir}/conf/nginx.conf`, "utf8")).toBe(
+				"listen 80;",
+			);
+
+			const broken = good.replace(/c="[^"]*";/, 'c="@@@";');
+			expect(broken).not.toBe(good);
+			writeFileSync(`${filesDir}/conf/other.cfg`, "keep");
+			const bad = getCreateFileCommand(filesDir, "conf/other.cfg", "x").replace(
+				/c="[^"]*";/,
+				'c="@@@";',
+			);
+			expect(
+				run(`${bad}
+echo should-not-run`).status,
+			).not.toBe(0);
+			expect(readFileSync(`${filesDir}/conf/other.cfg`, "utf8")).toBe("keep");
 		},
 	);
 
@@ -1052,10 +1351,17 @@ describe("build-server step", () => {
 			"/etc/dokploy/compose/big-app/code/docker-compose.yml",
 			"/etc/dokploy/compose/big-app/code/.env",
 		]) {
+			// File mounts are written relative to their verified directory
+			// (__mount_put <staged> <dir> <name>), the rest by path.
+			const slash = destination.lastIndexOf("/");
 			const index = commands.findIndex(
 				(c) =>
 					c.includes(`> ${destination}`) ||
-					c.includes(`${destination} /etc/dokploy/compose/big-app/code`),
+					c.includes(`${destination} /etc/dokploy/compose/big-app/code`) ||
+					(destination.includes("/files/") &&
+						c.includes(
+							` ${destination.slice("/etc/dokploy/compose/big-app/files/".length, slash) || "''"} ${destination.slice(slash + 1)} 0`,
+						)),
 			);
 			expect(index, destination).toBeGreaterThan(-1);
 			expect(index, destination).toBeLessThan(configIndex);
@@ -1163,8 +1469,11 @@ describe("file mount services", () => {
 		const commands = remoteCommands();
 		expectNoContentIn(commands, [content]);
 		expect(
-			commands.some((c) =>
-				c.includes("/etc/dokploy/applications/web-app/files/conf/big.env"),
+			commands.some(
+				(c) =>
+					c.includes(
+						"/etc/dokploy/applications/web-app/files /etc/dokploy/applications/web-app/.dokploy-stage-mount",
+					) && c.includes(" conf big.env 0"),
 			),
 		).toBe(true);
 	});
@@ -1176,9 +1485,12 @@ describe("file mount services", () => {
 		const commands = remoteCommands();
 		expectNoContentIn(commands, [content]);
 		const script = commands.find((c) => c.includes("big.env"))!;
+		// The directory in the way is removed relative to the verified directory.
 		expect(script).toContain(
-			"if [ -d /etc/dokploy/applications/web-app/files/conf/big.env ]; then rm -rf",
+			"__mount_put /etc/dokploy/applications/web-app/files /etc/dokploy/applications/web-app/.dokploy-stage-mount",
 		);
+		expect(script).toContain(" conf big.env 1");
+		expect(script).toContain('rm -rf "./$4"');
 		expect(mocks.writeFileRemote.mock.calls[0]![2]).toBe(content);
 	});
 

@@ -164,8 +164,8 @@ export const ImportProject = () => {
 						{preview.warnings.length > 0 && (
 							<AlertBlock type="warning">
 								<ul className="list-disc space-y-1 pl-4">
-									{preview.warnings.map((warning) => (
-										<li key={warning}>{warning}</li>
+									{preview.warnings.map((warning, index) => (
+										<li key={`${index}-${warning}`}>{warning}</li>
 									))}
 								</ul>
 							</AlertBlock>
