@@ -124,6 +124,7 @@ Only what upstream Dokploy does not ship. The **[changelog](https://github.com/D
 ## What's new in v0.31.4-community.2
 
 - Security: domain entrypoint, certificate resolver and middleware names are validated on every path (create, update, project import, compose template import), closing a Traefik label injection through crafted templates. Template domains only take service, port, path and host.
+- Dependency updates clear one critical and two high advisories (cross-spawn, ws, minimatch), plus moderate ones in glob and fast-xml-parser.
 - Project import warns when Cloudflare or DoDomain bindings were dropped and rejects malformed bundles cleanly.
 - File mount writes are safe against symlink swaps in parent directories; on servers with busybox tools a replaced mount file keeps its owner and mode.
 - An API key that used up its quota gets 429 with `Retry-After` (keys without a refill still get 401).

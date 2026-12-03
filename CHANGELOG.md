@@ -9,6 +9,7 @@ Upgrade notes: no database migration and nothing to configure. This release incl
 **Security.**
 
 - Domain entrypoint, certificate resolver and middleware names are now validated on every path (create, update, project import and compose template import). This closes a Traefik label injection through crafted templates. Template domains only take service, port, path and host.
+- Dependency updates clear one critical and two high advisories (cross-spawn, ws, minimatch), plus moderate ones in glob and fast-xml-parser.
 - File mount writes are safe against symlink swaps in parent directories. On servers with busybox tools, a replaced mount file keeps its owner and mode, and the deploy log tells you to recreate the container.
 
 **Changed.**
