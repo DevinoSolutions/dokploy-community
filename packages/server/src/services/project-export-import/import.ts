@@ -95,19 +95,26 @@ export const readBundle = async (
 // import drops them, and the preview says so before the user confirms.
 const bindingWarnings = (payload: BundlePayload): string[] =>
 	payload.services.flatMap((service) =>
-		((service.domains as Row[] | undefined) ?? []).flatMap((row) => {
-			const dropped = droppedDomainBindings(row);
-			return dropped.length > 0
-				? [
-						droppedDomainBindingWarning(
-							String(service.name),
-							String(row.host ?? ""),
-							dropped,
-						),
-					]
-				: [];
-		}),
+		// A malformed bundle is refused by the import (BundleFormatError); the
+		// preview just skips what it cannot read instead of failing with a 500.
+		(Array.isArray(service.domains) ? (service.domains as unknown[]) : [])
+			.filter(isRow)
+			.flatMap((row) => {
+				const dropped = droppedDomainBindings(row);
+				return dropped.length > 0
+					? [
+							droppedDomainBindingWarning(
+								String(service.name),
+								String(row.host ?? ""),
+								dropped,
+							),
+						]
+					: [];
+			}),
 	);
+
+const isRow = (value: unknown): value is Row =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const previewBundle = (
 	exportedAt: string,
@@ -261,6 +268,11 @@ export const prepareDomainRow = (
 	row: Row,
 	appNameMap: Record<string, string>,
 ): Row => {
+	if (!isRow(row)) {
+		throw new BundleFormatError(
+			`A domain of "${serviceName}" is not a valid domain row`,
+		);
+	}
 	const rawHost = replaceAppNames(String(row.host ?? ""), appNameMap);
 	const host = rawHost.trim().toLowerCase();
 	const fail = (message: string) =>
@@ -361,6 +373,11 @@ const validateBundleDomains = async (
 	appNameMap: Record<string, string>,
 ) => {
 	for (const service of payload.services) {
+		if (service.domains !== undefined && !Array.isArray(service.domains)) {
+			throw new BundleFormatError(
+				`The domains of "${String(service.name)}" are not a list`,
+			);
+		}
 		for (const row of (service.domains as Row[] | undefined) ?? []) {
 			const prepared = prepareDomainRow(
 				service.kind,

@@ -636,6 +636,33 @@ describe("importBundle", () => {
 			);
 		});
 
+		it("gives a malformed domains list or row a format error, not a crash", async () => {
+			const bad = async (domains: unknown) => {
+				const payload = await exportedPayload();
+				const app = payload.services.find((s) => s.kind === "application");
+				(app as Record<string, unknown>).domains = domains;
+				return payload;
+			};
+			for (const domains of [
+				"oops",
+				{ host: "a.example.com" },
+				[null],
+				["x"],
+			]) {
+				const payload = await bad(domains);
+				// The preview skips what it cannot read ...
+				expect(() =>
+					previewBundle("2026-12-02T00:00:00.000Z", payload),
+				).not.toThrow();
+				// ... and the import refuses the bundle.
+				const { db, insertsInto } = fakeImportDb({});
+				await expect(
+					importBundle(db, payload, { organizationId: "org", serverId: null }),
+				).rejects.toBeInstanceOf(BundleFormatError);
+				expect(insertsInto(projects)).toHaveLength(0);
+			}
+		});
+
 		it("adds no binding warning for a plain domain", async () => {
 			const payload = await withDomain({});
 			expect(
