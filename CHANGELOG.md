@@ -2,6 +2,21 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
+### New in v0.31.4-community.2
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.1. An image-only rollback to v0.31.4-community.1 keeps working.
+
+**Security.**
+
+- Domain entrypoint, certificate resolver and middleware names are now validated on every path (create, update, project import and compose template import). This closes a Traefik label injection through crafted templates. Template domains only take service, port, path and host.
+- Dependency updates clear one critical and two high advisories (cross-spawn, ws, minimatch), plus moderate ones in glob and fast-xml-parser.
+- File mount writes are safe against symlink swaps in parent directories. On servers with busybox tools, a replaced mount file keeps its owner and mode, and the deploy log tells you to recreate the container.
+
+**Changed.**
+
+- Project import now warns when Cloudflare or DoDomain bindings were dropped, and rejects malformed bundles cleanly.
+- An API key that used up its quota now gets 429 with `Retry-After`. Keys without a refill still get 401.
+
 ### New in v0.31.4-community.1
 
 Upgrade notes: this release includes everything in v0.31.0-community.9 and merges upstream Dokploy v0.31.4. It runs two additive database migrations, 0237 (upstream v0.31.4 schema) and 0238 (fork schema catch-up v4), and needs nothing to configure. Behaviour changes are listed under Changed. Traefik stays on 3.7.16.
