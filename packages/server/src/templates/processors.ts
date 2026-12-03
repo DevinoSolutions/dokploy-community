@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import { domainPath } from "../db/validations/domain";
 import type { Schema } from "./index";
 import {
 	generateBase64,
@@ -246,7 +247,10 @@ export function processDomains(
 	return template?.config?.domains?.map((domain: DomainConfig) => ({
 		serviceName: domain.serviceName,
 		port: domain.port,
-		...(domain.path !== undefined && { path: domain.path }),
+		// A path is kept only when it passes the domain path rules.
+		...(domainPath.min(1).safeParse(domain.path).success && {
+			path: domain.path,
+		}),
 		host: domain.host
 			? processValue(domain.host, variables, schema)
 			: generateRandomDomain(schema),

@@ -102,3 +102,38 @@ describe("template domains cannot smuggle Traefik label fields", () => {
 		});
 	});
 });
+
+describe("template domain paths", () => {
+	const withPath = (domainPath: unknown) =>
+		processTemplate(
+			{
+				metadata: {} as never,
+				variables: {},
+				config: {
+					domains: [
+						{
+							serviceName: "web",
+							port: 80,
+							host: "x.example.com",
+							path: domainPath,
+						},
+					],
+					env: {},
+				},
+			} as unknown as CompleteTemplate,
+			schema,
+		).domains[0];
+
+	it("keeps a valid path", () => {
+		expect(withPath("/api")?.path).toBe("/api");
+	});
+
+	it.each(["/a b", "/x`y", "/$(id)", "api", "", 5, {}, null])(
+		"drops the path %j",
+		(domainPath) => {
+			const domain = withPath(domainPath);
+			expect(domain).not.toHaveProperty("path");
+			expect(domain?.host).toBe("x.example.com");
+		},
+	);
+});
