@@ -1,4 +1,5 @@
 import { deployPriorityInput } from "@dokploy/server/db/validations/deploy-priority";
+import { domainCertResolver } from "@dokploy/server/db/validations/domain";
 import { checkoutPathSchema } from "@dokploy/server/utils/compose-path";
 import { VALID_BRANCH_REGEX } from "@dokploy/server/utils/git-branch-validation";
 import { getPreviewImageTemplateError } from "@dokploy/server/utils/preview-image";
@@ -461,6 +462,7 @@ const createSchema = createInsertSchema(applications, {
 	previewHttps: z.boolean().optional(),
 	previewPath: z.string().optional(),
 	previewCertificateType: z.enum(["letsencrypt", "none", "custom"]).optional(),
+	previewCustomCertResolver: domainCertResolver.nullable().optional(),
 	previewRequireCollaboratorPermissions: z.boolean().optional(),
 	// Refuses extglob/brace/paren patterns (picomatch ReDoS GHSA-fc5q-39xc-vjpf).
 	watchPaths: watchPathsSchema.optional(),

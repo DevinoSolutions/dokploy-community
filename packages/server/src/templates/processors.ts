@@ -240,8 +240,13 @@ export function processDomains(
 		return [];
 	}
 
+	// Only the documented template fields are copied: the rest of a TOML domain
+	// table (customEntrypoint, middlewares, cert settings, ...) must not reach
+	// createDomain from an untrusted template.
 	return template?.config?.domains?.map((domain: DomainConfig) => ({
-		...domain,
+		serviceName: domain.serviceName,
+		port: domain.port,
+		...(domain.path !== undefined && { path: domain.path }),
 		host: domain.host
 			? processValue(domain.host, variables, schema)
 			: generateRandomDomain(schema),

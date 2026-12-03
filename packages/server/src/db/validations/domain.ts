@@ -13,11 +13,14 @@ export const domainPath = z
 // middleware references into label values and Traefik file config, so they are
 // plain tokens: no dots, equals signs, slashes, quotes, backticks, commas or
 // whitespace that could start another label or rule.
-const TOKEN = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
-export const DOMAIN_TOKEN_REGEX = new RegExp(`^${TOKEN}$`);
-export const DOMAIN_MIDDLEWARE_REF_REGEX = new RegExp(
-	`^${TOKEN}(@[A-Za-z0-9_-]{1,32})?$`,
-);
+//
+// The entrypoint is the strictest: it becomes part of a label KEY. The cert
+// resolver and middleware names are label VALUES / config values, so they may
+// also carry '.' (Dokploy's own names look like stripprefix-<appName>-1@docker).
+export const DOMAIN_TOKEN_REGEX = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const DOMAIN_CERT_RESOLVER_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+export const DOMAIN_MIDDLEWARE_REF_REGEX =
+	/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(@[A-Za-z0-9_-]{1,32})?$/;
 
 // "" stays valid for both: the forms send it when nothing is picked, and the
 // renderers treat it like no value (default entrypoint, no resolver).
@@ -36,8 +39,8 @@ export const domainCertResolver = z.union([
 	z
 		.string()
 		.regex(
-			DOMAIN_TOKEN_REGEX,
-			"Certificate resolver must start with a letter or digit and contain only letters, digits, '-' and '_' (max 64)",
+			DOMAIN_CERT_RESOLVER_REGEX,
+			"Certificate resolver must start with a letter or digit and contain only letters, digits, '.', '-' and '_' (max 64)",
 		),
 ]);
 
@@ -46,8 +49,37 @@ export const domainMiddlewareRef = z
 	.string()
 	.regex(
 		DOMAIN_MIDDLEWARE_REF_REGEX,
-		"Middleware must be a name such as 'auth' or 'auth@file' (letters, digits, '-' and '_', optional @provider)",
+		"Middleware must be a name such as 'auth' or 'auth@file' (letters, digits, '.', '-' and '_', optional @provider, max 128)",
 	);
+
+/**
+ * First problem with the token fields of a domain row, or null. For the sinks
+ * that write rows without going through the zod schemas (template imports,
+ * createDomain / updateDomainById callers). Only the fields present are checked.
+ */
+export const getDomainTokenError = (row: {
+	customEntrypoint?: unknown;
+	customCertResolver?: unknown;
+	middlewares?: unknown;
+}): string | null => {
+	if (row.customEntrypoint !== undefined && row.customEntrypoint !== null) {
+		const result = domainEntrypoint.safeParse(row.customEntrypoint);
+		if (!result.success)
+			return result.error.issues[0]?.message ?? "Invalid entrypoint";
+	}
+	if (row.customCertResolver !== undefined && row.customCertResolver !== null) {
+		const result = domainCertResolver.safeParse(row.customCertResolver);
+		if (!result.success) {
+			return result.error.issues[0]?.message ?? "Invalid certificate resolver";
+		}
+	}
+	if (row.middlewares !== undefined && row.middlewares !== null) {
+		const result = z.array(domainMiddlewareRef).safeParse(row.middlewares);
+		if (!result.success)
+			return result.error.issues[0]?.message ?? "Invalid middlewares";
+	}
+	return null;
+};
 
 export const domain = z
 	.object({

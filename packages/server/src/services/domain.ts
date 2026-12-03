@@ -14,6 +14,7 @@ import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import { type apiCreateDomain, domains } from "../db/schema";
+import { getDomainTokenError } from "../db/validations/domain";
 import { findApplicationById } from "./application";
 import { detectCDNProvider } from "./cdn";
 import { findProjectWildcardConfig } from "./project";
@@ -21,7 +22,17 @@ import { findServerById } from "./server";
 
 export type Domain = typeof domains.$inferSelect;
 
+// Callers other than the domain router (compose template imports, apply-template,
+// deployTemplate) pass rows that never went through the zod schemas, so the token
+// fields are checked here, at the write. A bad entrypoint would otherwise end up in
+// a Traefik label key.
+const assertDomainTokens = (row: Parameters<typeof getDomainTokenError>[0]) => {
+	const error = getDomainTokenError(row);
+	if (error) throw new TRPCError({ code: "BAD_REQUEST", message: error });
+};
+
 export const createDomain = async (input: z.infer<typeof apiCreateDomain>) => {
+	assertDomainTokens(input);
 	const restriction = await validateDomainRestriction(input.host?.trim() || "");
 	if (!restriction.valid) {
 		throw new TRPCError({
@@ -106,9 +117,7 @@ export const resolveGeneratedDomainBase = async ({
 	projectId?: string | null;
 	serverId?: string | null;
 }): Promise<GeneratedDomainBase> => {
-	const project = projectId
-		? await findProjectWildcardConfig(projectId)
-		: null;
+	const project = projectId ? await findProjectWildcardConfig(projectId) : null;
 
 	if (project?.wildcardDomain) {
 		return { baseDomain: project.wildcardDomain, source: "project" };
@@ -121,7 +130,10 @@ export const resolveGeneratedDomainBase = async ({
 		}
 	}
 
-	if (project?.useOrganizationWildcard && project.organization?.wildcardDomain) {
+	if (
+		project?.useOrganizationWildcard &&
+		project.organization?.wildcardDomain
+	) {
 		return {
 			baseDomain: project.organization.wildcardDomain,
 			source: "organization",
@@ -243,6 +255,7 @@ export const updateDomainById = async (
 	domainId: string,
 	domainData: Partial<Domain>,
 ) => {
+	assertDomainTokens(domainData);
 	// `createDomain` has always enforced the domain-restriction allow-list, but
 	// the edit path did not: renaming an existing domain to a host outside the
 	// allow-list used to succeed, which made the restriction trivially
