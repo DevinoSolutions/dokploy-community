@@ -145,7 +145,10 @@ import {
 	removeStagedFiles,
 	stageFiles,
 } from "@dokploy/server/utils/docker/staging";
-import { getCreateFilesCommand } from "@dokploy/server/utils/docker/utils";
+import {
+	GUARDED_FILE_WRITE_FUNCTION,
+	getCreateFilesCommand,
+} from "@dokploy/server/utils/docker/utils";
 import { ExecError } from "@dokploy/server/utils/process/ExecError";
 import { getCreateComposeFileCommand } from "@dokploy/server/utils/providers/raw";
 
@@ -372,12 +375,13 @@ describe("file mounts (getCreateFilesCommand)", () => {
 		for (const [, path] of mocks.writeFileRemote.mock.calls) {
 			expect(path as string).not.toContain("/files/");
 		}
-		// Written relative to the verified directory: staged file, directory, name.
+		// Written relative to the verified directory: base, staged file, directory
+		// below the base, name, replace mode. Directory entries get no file name.
 		expect(command).toContain(
-			`__mount_put /etc/dokploy/compose/big-app/.dokploy-stage-mount-dep-1-0 /etc/dokploy/compose/big-app/files a.env "$real_base" 0`,
+			`__mount_put /etc/dokploy/compose/big-app/files /etc/dokploy/compose/big-app/.dokploy-stage-mount-dep-1-0 '' a.env 0`,
 		);
 		expect(command).toContain(
-			"mkdir -p /etc/dokploy/compose/big-app/files/conf",
+			`__mount_put /etc/dokploy/compose/big-app/files '' conf '' 0`,
 		);
 	});
 
@@ -388,8 +392,9 @@ describe("file mounts (getCreateFilesCommand)", () => {
 			files: [{ filePath: "a b/$(touch pwned).env", content: "x=1\n" }],
 			deploymentId: "dep 1; reboot",
 		});
+		// The directory and the name are separate quoted words.
 		expect(command).toContain(
-			"'/etc/dokploy/compose/big-app/files/a b/$(touch pwned).env'",
+			"/.dokploy-stage-mount-dep1reboot-0 'a b' '$(touch pwned).env' 0",
 		);
 		expect(mocks.writeFileRemote.mock.calls[0]![1]).toBe(
 			"/etc/dokploy/compose/big-app/.dokploy-stage-mount-dep1reboot-0",
@@ -584,12 +589,15 @@ describe("staged content in a real shell", () => {
 			],
 			deploymentId: "dep-g",
 		});
-		expect(command.match(/real_base=/g)).toHaveLength(3);
-		expect(command.match(/Path escapes its base directory/g)).toHaveLength(6);
-		expect(command).toContain(`real_base="$(cd ${outputPath} && pwd -P)"`);
-		// The guard runs before the write of each file.
-		expect(command.indexOf("real_base=")).toBeLessThan(
-			command.indexOf("__mount_put /"),
+		// Every entry goes through the guarded function, in a subshell, from the
+		// files directory; the function defines the checks once.
+		expect(
+			command.match(/\( __mount_put \/etc\/dokploy\/compose\/big-app\/files /g),
+		).toHaveLength(3);
+		expect(command.match(/__mount_put\(\) \{/g)).toHaveLength(1);
+		expect(command).toContain("pwd -P");
+		expect(command).not.toContain(
+			"mkdir -p /etc/dokploy/compose/big-app/files/",
 		);
 	});
 
@@ -673,8 +681,9 @@ echo should-not-run`);
 			expect(command).toContain("pwd -P");
 			expect(command).toContain("Refusing to write through a symlink");
 			// The copy is written relative to the verified directory, not by path.
-			expect(command).toContain(`${filesDir} inside-link.cfg "$real_base" 0`);
-			expect(command).toContain('dd if="$1" of="./$3"');
+			expect(command).toContain(`__mount_put ${filesDir} `);
+			expect(command).toContain(` '' inside-link.cfg 0`);
+			expect(command).toContain('dd if="$2" of="./$4"');
 
 			const withDd = run(`${command}
 echo should-not-run`);
@@ -711,8 +720,10 @@ echo should-not-run`);
 		},
 	);
 
-	// Writes still work, with and without dd oflag=nofollow, and an existing
-	// file keeps its inode (a bind-mounted file must not be replaced).
+	// Writes work with and without dd oflag=nofollow. With it an existing file
+	// keeps its inode (a bind-mounted file must not be replaced); without it
+	// (busybox dd) the content goes to a new file moved over the target, never a
+	// plain dd.
 	(hasSh && process.platform !== "win32" ? it : it.skip)(
 		"writes in place with and without dd oflag=nofollow, keeping the inode",
 		async () => {
@@ -733,6 +744,17 @@ echo should-not-run`);
 			const normal = await build("dep-w1", "one\n");
 			expect(run(normal).status).toBe(0);
 			expect(readFileSync(`${filesDir}/keep.cfg`, "utf8")).toBe("one\n");
+			// In place (same inode) where this host's dd has oflag=nofollow.
+			const probe = boundedSh(
+				[
+					"-c",
+					"dd if=/dev/null of=/dev/null count=0 oflag=nofollow 2>/dev/null",
+				],
+				{ encoding: "utf8" },
+			);
+			if (probe.status === 0) {
+				expect(statSync(`${filesDir}/keep.cfg`).ino).toBe(inode);
+			}
 
 			const fallback = (await build("dep-w2", "two\n")).replaceAll(
 				"oflag=nofollow",
@@ -741,8 +763,56 @@ echo should-not-run`);
 			expect(run(fallback).status).toBe(0);
 			expect(readFileSync(`${filesDir}/keep.cfg`, "utf8")).toBe("two\n");
 			expect(readFileSync(`${filesDir}/n/e w/f.cfg`, "utf8")).toBe("two\n");
-			expect(statSync(`${filesDir}/keep.cfg`).ino).toBe(inode);
+			// Without nofollow the content is moved over the target, never copied
+			// with a plain dd: no temporary file is left behind.
+			expect(
+				readdirSync(filesDir).filter((name) => name.startsWith(".dokploy-put")),
+			).toEqual([]);
 			expect(stagedIn(`${tmp}/compose/big-app`)).toEqual([]);
+		},
+	);
+
+	// The race: the guard checks the path, then the write runs. The write must not
+	// act on the path again, so even with the guard out of the picture (a parent
+	// swapped for a link after the check) nothing is created outside. The old
+	// `mkdir -p <dir>` before the check made directories outside here.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"the write itself refuses a parent that is a link out, creating nothing outside",
+		() => {
+			const filesDir = `${tmp}/race/files`;
+			const outside = `${tmp}/race/outside`;
+			mkdirSync(filesDir, { recursive: true });
+			mkdirSync(outside, { recursive: true });
+			symlinkSync(outside, `${filesDir}/swapped`);
+			symlinkSync(`${outside}/nowhere`, `${filesDir}/dangling`);
+			writeFileSync(`${tmp}/race/staged`, "pwned\n");
+			const put = (
+				directory: string,
+				name: string,
+				staged = `${tmp}/race/staged`,
+			) =>
+				boundedSh(
+					[
+						"-c",
+						`${GUARDED_FILE_WRITE_FUNCTION}\n__mount_put ${filesDir} '${staged}' '${directory}' '${name}' 0`,
+					],
+					{ encoding: "utf8" },
+				);
+			for (const [directory, name] of [
+				["swapped", "a.cfg"],
+				["swapped/deeper/still", "a.cfg"],
+				["dangling/x", "a.cfg"],
+				["swapped/newdir", ""],
+				["..", "a.cfg"],
+			] as const) {
+				expect(put(directory, name).status, `${directory}/${name}`).not.toBe(0);
+			}
+			expect(readdirSync(outside)).toEqual([]);
+			// A parent that is a plain directory is created and written normally.
+			expect(put("fresh/er", "ok.cfg").status).toBe(0);
+			expect(readFileSync(`${filesDir}/fresh/er/ok.cfg`, "utf8")).toBe(
+				"pwned\n",
+			);
 		},
 	);
 
@@ -1158,7 +1228,7 @@ describe("build-server step", () => {
 					c.includes(`${destination} /etc/dokploy/compose/big-app/code`) ||
 					(destination.includes("/files/") &&
 						c.includes(
-							`${destination.slice(0, slash)} ${destination.slice(slash + 1)} "$real_base"`,
+							` ${destination.slice("/etc/dokploy/compose/big-app/files/".length, slash) || "''"} ${destination.slice(slash + 1)} 0`,
 						)),
 			);
 			expect(index, destination).toBeGreaterThan(-1);
@@ -1267,8 +1337,11 @@ describe("file mount services", () => {
 		const commands = remoteCommands();
 		expectNoContentIn(commands, [content]);
 		expect(
-			commands.some((c) =>
-				c.includes("/etc/dokploy/applications/web-app/files/conf/big.env"),
+			commands.some(
+				(c) =>
+					c.includes(
+						"/etc/dokploy/applications/web-app/files /etc/dokploy/applications/web-app/.dokploy-stage-mount",
+					) && c.includes(" conf big.env 0"),
 			),
 		).toBe(true);
 	});
@@ -1282,12 +1355,10 @@ describe("file mount services", () => {
 		const script = commands.find((c) => c.includes("big.env"))!;
 		// The directory in the way is removed relative to the verified directory.
 		expect(script).toContain(
-			"__mount_put /etc/dokploy/applications/web-app/.dokploy-stage-mount",
+			"__mount_put /etc/dokploy/applications/web-app/files /etc/dokploy/applications/web-app/.dokploy-stage-mount",
 		);
-		expect(script).toContain(
-			'/etc/dokploy/applications/web-app/files/conf big.env "$real_base" 1',
-		);
-		expect(script).toContain(`[ "$5" = 1 ] && [ -d "./$3" ] && rm -rf "./$3"`);
+		expect(script).toContain(" conf big.env 1");
+		expect(script).toContain('rm -rf "./$4"');
 		expect(mocks.writeFileRemote.mock.calls[0]![2]).toBe(content);
 	});
 
