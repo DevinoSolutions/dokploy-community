@@ -267,6 +267,9 @@ export const userRouter = createTRPCRouter({
 				),
 				with: {
 					user: {
+						// Only the id: the rest of the user row (license key and the
+						// like) is not for the client.
+						columns: { id: true },
 						with: {
 							backups: {
 								with: {

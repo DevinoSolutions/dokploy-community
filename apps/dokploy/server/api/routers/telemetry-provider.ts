@@ -13,7 +13,10 @@ import {
 } from "@dokploy/server";
 import { z } from "zod";
 import { audit } from "@/server/api/utils/audit";
-import { assertLocalHostAccess } from "@/server/api/utils/local-host-access";
+import {
+	assertLocalHostAccess,
+	canAccessLocalHost,
+} from "@/server/api/utils/local-host-access";
 import {
 	apiCreateTelemetryProvider,
 	apiFindOneTelemetryProvider,
@@ -131,8 +134,14 @@ export const telemetryProviderRouter = createTRPCRouter({
 				signals: input.signals,
 			});
 		}),
-	serverStatus: withPermission("telemetryProvider", "read").query(({ ctx }) =>
-		getVectorAgentTargets(ctx.session),
+	serverStatus: withPermission("telemetryProvider", "read").query(
+		async ({ ctx }) =>
+			getVectorAgentTargets(
+				ctx.session,
+				// The Dokploy host is listed only for the organization that owns it,
+				// as deployOnServer and removeOnServer require.
+				await canAccessLocalHost(undefined, ctx.session.activeOrganizationId),
+			),
 	),
 	deployOnServer: withPermission("telemetryProvider", "create")
 		.input(

@@ -722,10 +722,15 @@ const vectorStatus = async (
 	}
 };
 
-export const getVectorAgentTargets = async (session: {
-	userId: string;
-	activeOrganizationId: string;
-}) => {
+// includeLocalHost is whether the caller may reach the Dokploy host itself
+// (canAccessLocalHost in the router): without it the host is not listed.
+export const getVectorAgentTargets = async (
+	session: {
+		userId: string;
+		activeOrganizationId: string;
+	},
+	includeLocalHost: boolean,
+) => {
 	const organizationId = session.activeOrganizationId;
 	const [allServers, settings, accessibleIds, providers] = await Promise.all([
 		findServersByOrganizationForVectorAgent(organizationId),
@@ -753,7 +758,7 @@ export const getVectorAgentTargets = async (session: {
 		ipAddress: string | null;
 		telemetryProviderIds: string[];
 	}> = [
-		...(settings && webOwnsThisOrg
+		...(includeLocalHost && settings && webOwnsThisOrg
 			? [
 					{
 						serverId: null,
