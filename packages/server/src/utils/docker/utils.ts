@@ -1081,10 +1081,15 @@ fi
 if dd if=/dev/null of=/dev/null count=0 oflag=nofollow 2>/dev/null; then
 dd if="$2" of="./$4" bs=64k oflag=nofollow 2>/dev/null
 else
-t="./.dokploy-put.$$"
-( set -C; cat "$2" > "$t" ) || return 1
-m=$(stat -c %a "./$4" 2>/dev/null) && chmod "$m" "$t"
+i=0
+while t="./.dokploy-put.$$.$i"; [ -e "$t" ] || [ -L "$t" ]; do i=$((i+1)); done
+( set -C; cat "$2" > "$t" ) || { rm -f "$t"; return 1; }
+if [ -e "./$4" ]; then
+o=$(stat -c "%u:%g %a" "./$4") && chown -h "\${o% *}" "$t" && chmod "\${o#* }" "$t" || { rm -f "$t"; return 1; }
 mv -fT "$t" "./$4" || { rm -f "$t"; return 1; }
+echo "File mount \${3:+$3/}$4 was replaced; recreate the container to pick up the new content."
+else mv -fT "$t" "./$4" || { rm -f "$t"; return 1; }
+fi
 fi
 }`;
 
@@ -1117,6 +1122,32 @@ export const getGuardedFileWriteCommand = ({
 	return `( __mount_put ${quote([path.resolve(basePath)])} ${quote([staged])} ${quote([directory === "." ? "" : directory])} ${quote([name])} ${replace} )`;
 };
 
+const isInside = (base: string, target: string) =>
+	`${target}${path.sep}`.startsWith(`${base}${path.sep}`);
+
+/**
+ * Creates `directory` below `basePath` one component at a time, so a parent
+ * swapped for a link while it is being created cannot send the new directories
+ * elsewhere: a missing component is made with a plain mkdir (a dangling link is
+ * refused), and after each component its real path must still be inside the
+ * base. A link that stays inside is followed, as before.
+ */
+const mkdirInside = (basePath: string, directory: string) => {
+	const realBase = fs.realpathSync(basePath);
+	let current = path.resolve(basePath);
+	for (const part of path
+		.relative(current, path.resolve(directory))
+		.split(path.sep)
+		.filter(Boolean)) {
+		current = path.join(current, part);
+		if (!fs.lstatSync(current, { throwIfNoEntry: false }))
+			fs.mkdirSync(current);
+		if (!isInside(realBase, fs.realpathSync(current))) {
+			throw new Error(`Path escapes its base directory: ${current}`);
+		}
+	}
+};
+
 export const createFile = async (
 	outputPath: string,
 	filePath: string,
@@ -1127,29 +1158,34 @@ export const createFile = async (
 		fs.mkdirSync(outputPath, { recursive: true });
 		assertNoSymlinkEscape(outputPath, fullPath);
 		if (fullPath.endsWith(path.sep) || filePath.endsWith("/")) {
-			fs.mkdirSync(fullPath, { recursive: true });
+			mkdirInside(outputPath, fullPath);
 			return;
 		}
 
 		const directory = path.dirname(fullPath);
-		fs.mkdirSync(directory, { recursive: true });
+		mkdirInside(outputPath, directory);
 		// Docker creates missing bind sources as empty directories if the stack was deployed before the mount existed
 		if (fs.statSync(fullPath, { throwIfNoEntry: false })?.isDirectory()) {
 			fs.rmdirSync(fullPath);
 		}
-		// The directory was just created by path: check again that it still
-		// resolves inside the files directory, then open the file without following
-		// a link in its last component (O_NOFOLLOW; not available on Windows).
+		// Open without following a link in the last component (O_NOFOLLOW; not
+		// available on Windows) and without truncating, then check that the parent
+		// still resolves inside the files directory before a byte is written: a
+		// parent swapped after the checks above is caught here, and nothing is
+		// truncated or written outside.
 		assertNoSymlinkEscape(outputPath, fullPath);
 		const fd = fs.openSync(
 			fullPath,
 			fs.constants.O_WRONLY |
 				fs.constants.O_CREAT |
-				fs.constants.O_TRUNC |
 				(fs.constants.O_NOFOLLOW ?? 0),
 			0o666,
 		);
 		try {
+			if (!isInside(fs.realpathSync(outputPath), fs.realpathSync(directory))) {
+				throw new Error(`Path escapes its base directory: ${fullPath}`);
+			}
+			fs.ftruncateSync(fd, 0);
 			fs.writeFileSync(fd, content || "");
 		} finally {
 			fs.closeSync(fd);
@@ -1182,9 +1218,12 @@ export const getCreateFileCommand = (
 
 	// The content comes in on standard input; the write is relative to the
 	// verified directory (see GUARDED_FILE_WRITE_FUNCTION).
+	// A pipe hides a failed decode, so the content is decoded once to check it
+	// before anything is written.
 	const encodedContent = encodeBase64(content);
 	return `${guard}
-		echo "${encodedContent}" | base64 -d | ${getGuardedFileWriteCommand({ basePath: outputPath, fullPath, staged: "-", replace: 2 })} || exit 1;
+		c="${encodedContent}"; echo "$c" | base64 -d > /dev/null || exit 1;
+		echo "$c" | base64 -d | ${getGuardedFileWriteCommand({ basePath: outputPath, fullPath, staged: "-", replace: 2 })} || exit 1;
 	`;
 };
 

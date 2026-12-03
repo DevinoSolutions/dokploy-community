@@ -1,4 +1,6 @@
 import {
+	chmodSync,
+	chownSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -147,6 +149,7 @@ import {
 } from "@dokploy/server/utils/docker/staging";
 import {
 	GUARDED_FILE_WRITE_FUNCTION,
+	getCreateFileCommand,
 	getCreateFilesCommand,
 } from "@dokploy/server/utils/docker/utils";
 import { ExecError } from "@dokploy/server/utils/process/ExecError";
@@ -813,6 +816,135 @@ echo should-not-run`);
 			expect(readFileSync(`${filesDir}/fresh/er/ok.cfg`, "utf8")).toBe(
 				"pwned\n",
 			);
+		},
+	);
+
+	// The path taken where dd has no oflag=nofollow (busybox): content to a new
+	// file, moved over the target. It keeps mode and owner, says so in the log,
+	// never reuses a temporary name and leaves nothing behind on a failure.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"the no-nofollow write keeps mode and owner, reports the replace and cleans up",
+		() => {
+			const filesDir = `${tmp}/fallback/files`;
+			mkdirSync(`${filesDir}/sub`, { recursive: true });
+			writeFileSync(`${tmp}/fallback/staged`, "new\n");
+			const fallbackFn = GUARDED_FILE_WRITE_FUNCTION.replaceAll(
+				"oflag=nofollow",
+				"oflag=bogus-flag",
+			);
+			const put = (
+				directory: string,
+				name: string,
+				fn = fallbackFn,
+				staged = `${tmp}/fallback/staged`,
+				before = "",
+			) =>
+				boundedSh(
+					[
+						"-c",
+						`${fn}\ncd ${filesDir}\n${before}\n__mount_put ${filesDir} '${staged}' '${directory}' '${name}' 0`,
+					],
+					{ encoding: "utf8" },
+				);
+			const temps = () =>
+				readdirSync(`${filesDir}/sub`).filter((n) =>
+					n.startsWith(".dokploy-put"),
+				);
+
+			// An existing file: content replaced, mode kept, one visible log line.
+			writeFileSync(`${filesDir}/sub/keep.cfg`, "old\n", { mode: 0o640 });
+			chmodSync(`${filesDir}/sub/keep.cfg`, 0o640);
+			const replaced = put("sub", "keep.cfg");
+			expect(replaced.status).toBe(0);
+			expect(readFileSync(`${filesDir}/sub/keep.cfg`, "utf8")).toBe("new\n");
+			expect(statSync(`${filesDir}/sub/keep.cfg`).mode & 0o777).toBe(0o640);
+			expect(replaced.stdout).toContain(
+				"File mount sub/keep.cfg was replaced; recreate the container to pick up the new content.",
+			);
+			expect(temps()).toEqual([]);
+
+			// A file that did not exist: no log line.
+			const created = put("sub", "fresh.cfg");
+			expect(created.status).toBe(0);
+			expect(created.stdout).not.toContain("was replaced");
+			expect(readFileSync(`${filesDir}/sub/fresh.cfg`, "utf8")).toBe("new\n");
+
+			// Where dd has nofollow, the in-place write says nothing.
+			const probe = boundedSh(
+				[
+					"-c",
+					"dd if=/dev/null of=/dev/null count=0 oflag=nofollow 2>/dev/null",
+				],
+				{ encoding: "utf8" },
+			);
+			if (probe.status === 0) {
+				expect(
+					put("sub", "keep.cfg", GUARDED_FILE_WRITE_FUNCTION).stdout,
+				).not.toContain("was replaced");
+			}
+
+			// A temporary name left by an earlier call of the same shell is not reused.
+			writeFileSync(`${filesDir}/sub/keep.cfg`, "old\n");
+			const clash = put(
+				"sub",
+				"keep.cfg",
+				fallbackFn,
+				`${tmp}/fallback/staged`,
+				"cd sub; echo stale > ./.dokploy-put.$$.0; echo stale > ./.dokploy-put.$$.1; cd ..",
+			);
+			expect(clash.status).toBe(0);
+			expect(readFileSync(`${filesDir}/sub/keep.cfg`, "utf8")).toBe("new\n");
+			expect(temps().length).toBe(2);
+			for (const name of temps()) {
+				expect(readFileSync(`${filesDir}/sub/${name}`, "utf8")).toBe("stale\n");
+				rmSync(`${filesDir}/sub/${name}`);
+			}
+
+			// A failed copy (the source is missing): the target is untouched and no
+			// temporary file stays.
+			const failed = put("sub", "keep.cfg", fallbackFn, `${tmp}/fallback/none`);
+			expect(failed.status).not.toBe(0);
+			expect(readFileSync(`${filesDir}/sub/keep.cfg`, "utf8")).toBe("new\n");
+			expect(temps()).toEqual([]);
+
+			// Ownership is kept (only checkable as root, which can change it).
+			if (process.getuid?.() === 0) {
+				chownSync(`${filesDir}/sub/keep.cfg`, 1000, 1000);
+				expect(put("sub", "keep.cfg").status).toBe(0);
+				const after = statSync(`${filesDir}/sub/keep.cfg`);
+				expect([after.uid, after.gid]).toEqual([1000, 1000]);
+			}
+		},
+	);
+
+	// getCreateFileCommand decodes base64 in a pipe: a failed decode must stop the
+	// command, not write an empty or partial file.
+	(hasSh && process.platform !== "win32" ? it : it.skip)(
+		"getCreateFileCommand fails when its content cannot be decoded, and writes when it can",
+		() => {
+			const filesDir = `${tmp}/static/app`;
+			const good = getCreateFileCommand(
+				filesDir,
+				"conf/nginx.conf",
+				"listen 80;",
+			);
+			expect(run(good).status).toBe(0);
+			expect(readFileSync(`${filesDir}/conf/nginx.conf`, "utf8")).toBe(
+				"listen 80;",
+			);
+
+			const broken = good.replace(/c="[^"]*";/, 'c="@@@";');
+			expect(broken).not.toBe(good);
+			writeFileSync(`${filesDir}/conf/other.cfg`, "keep");
+			const bad = getCreateFileCommand(filesDir, "conf/other.cfg", "x").replace(
+				/c="[^"]*";/,
+				'c="@@@";',
+			);
+			expect(
+				run(`${bad}
+echo should-not-run`).status,
+			).not.toBe(0);
+			expect(readFileSync(`${filesDir}/conf/other.cfg`, "utf8")).toBe("keep");
 		},
 	);
 

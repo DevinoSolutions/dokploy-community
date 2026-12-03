@@ -38,3 +38,54 @@ describe("createFile does not follow a link in the last component", () => {
 		expect(fs.readFileSync(path.join(files, "a/b.cfg"), "utf8")).toBe("two");
 	});
 });
+
+describe("createFile checks the parent after it opens the file", () => {
+	(canLink ? it : it.skip)(
+		"a parent swapped for a link after the checks is refused and nothing is truncated or written",
+		async () => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), "dokploy-swap-"));
+			const files = path.join(root, "files");
+			const outside = path.join(root, "outside");
+			const sub = path.join(files, "sub");
+			fs.mkdirSync(sub, { recursive: true });
+			fs.mkdirSync(outside);
+			fs.writeFileSync(path.join(outside, "target.cfg"), "keep");
+
+			// The swap happens right before the open, after every check by path.
+			const realOpen = fs.openSync;
+			const spy = vi.spyOn(fs, "openSync").mockImplementation(((
+				...args: Parameters<typeof fs.openSync>
+			) => {
+				fs.rmSync(sub, { recursive: true });
+				fs.symlinkSync(outside, sub);
+				return realOpen(...args);
+			}) as typeof fs.openSync);
+			try {
+				await expect(
+					createFile(files, "sub/target.cfg", "pwned"),
+				).rejects.toThrow();
+			} finally {
+				spy.mockRestore();
+			}
+			expect(fs.readFileSync(path.join(outside, "target.cfg"), "utf8")).toBe(
+				"keep",
+			);
+		},
+	);
+
+	(canLink ? it : it.skip)(
+		"does not create directories behind a link that leaves the files directory",
+		async () => {
+			const root = fs.mkdtempSync(path.join(os.tmpdir(), "dokploy-parent-"));
+			const files = path.join(root, "files");
+			const outside = path.join(root, "outside");
+			fs.mkdirSync(files);
+			fs.mkdirSync(outside);
+			fs.symlinkSync(outside, path.join(files, "out"));
+
+			await expect(createFile(files, "out/a/b.cfg", "x")).rejects.toThrow();
+			await expect(createFile(files, "out/dir/", "")).rejects.toThrow();
+			expect(fs.readdirSync(outside)).toEqual([]);
+		},
+	);
+});
