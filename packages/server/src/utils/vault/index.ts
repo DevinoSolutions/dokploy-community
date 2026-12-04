@@ -4,6 +4,10 @@ import {
 	vaultProvider,
 } from "@dokploy/server/db/schema";
 import { eq } from "drizzle-orm";
+import {
+	quoteDotenvValue,
+	UNQUOTABLE_DOTENV_VALUE,
+} from "../docker/dotenv-quote";
 import { awsClient } from "./aws";
 import { awsParameterStoreClient } from "./aws-parameter-store";
 import { azureClient } from "./azure";
@@ -132,10 +136,57 @@ export const resolveVaultReferences = async (
 		}),
 	);
 
+	const wholeValueRefs = findWholeValueRefOffsets(rawEnv);
+
 	return rawEnv.replace(
 		VAULT_REF_REGEX,
-		(_, providerName, ref) => resolved.get(refKey(providerName, ref)) ?? "",
+		(_, providerName: string, ref: string, offset: number) => {
+			const value = resolved.get(refKey(providerName, ref)) ?? "";
+			if (!wholeValueRefs.has(offset)) return value;
+			const written = quoteDotenvValue(value);
+			if (written === null) {
+				throw new VaultResolutionError(
+					`Secret "${ref}" from vault provider "${providerName}" ${UNQUOTABLE_DOTENV_VALUE}. Change the secret, or put the reference inside quotes in the environment settings.`,
+				);
+			}
+			return written;
+		},
 	);
+};
+
+/**
+ * dotenv's own line rule (16.4.5 `LINE`), with `d` for the value's offsets.
+ * Kept identical so the panel text is split exactly as `parse` splits it.
+ */
+const DOTENV_LINE =
+	/(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/dgm;
+
+/**
+ * Offsets of the `${{vault.*}}` references that are the whole, unquoted value
+ * of their line (`KEY=${{vault.p.ref}}`, spaces around allowed). Only those are
+ * quoted when the secret needs it; a reference the panel already quotes, one
+ * inside a longer value, or one inside another key's quoted block keeps the
+ * plain text substitution it always had. Each reference is masked first so a
+ * `#` or quote inside its path does not change how the line splits.
+ */
+const findWholeValueRefOffsets = (rawEnv: string) => {
+	const refStarts = new Map<number, number>();
+	const masked = rawEnv.replace(VAULT_REF_REGEX, (match, ...args) => {
+		const offset = args[2] as number;
+		refStarts.set(offset, offset + match.length);
+		return "v".repeat(match.length);
+	});
+
+	const offsets = new Set<number>();
+	for (const line of masked.matchAll(DOTENV_LINE)) {
+		const span = line.indices?.[2];
+		if (!span) continue;
+		const text = masked.slice(span[0], span[1]);
+		const start = span[0] + (text.length - text.trimStart().length);
+		const end = span[1] - (text.length - text.trimEnd().length);
+		if (refStarts.get(start) === end) offsets.add(start);
+	}
+	return offsets;
 };
 
 type EnvBearingEntity = {
