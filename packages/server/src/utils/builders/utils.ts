@@ -2,6 +2,10 @@ import { dirname, join } from "node:path";
 import { paths } from "@dokploy/server/constants";
 import { quote } from "shell-quote";
 import {
+	quoteDotenvValue,
+	UNQUOTABLE_DOTENV_VALUE,
+} from "../docker/dotenv-quote";
+import {
 	buildEnvFileContent,
 	ENV_VARIABLE_NAME,
 	getEnvFileLoader,
@@ -180,13 +184,29 @@ export const getEnvFlagArgs = (
  * tooling. Staged and copied into place instead of embedded in the script:
  * embedded as base64 it put every value in the host's process list and counted
  * toward the 128 KB limit on one shell argument.
+ *
+ * Read by a generic dotenv, not by Compose, so it is not Compose-escaped like
+ * `prepareEnvironmentVariablesForFile`: a value dotenv reads back as it is
+ * stays unquoted, and only one it would cut (a line break, a `#`, edge spaces,
+ * a leading quote) is single-quoted (or backticked), see `quoteDotenvValue`.
  */
 export const getAppEnvFileContent = (
 	env: string | null,
 	projectEnv?: string | null,
 	environmentEnv?: string | null,
 ) =>
-	prepareEnvironmentVariables(env, projectEnv, environmentEnv).join("\n");
+	prepareEnvironmentVariables(env, projectEnv, environmentEnv)
+		.map((pair) => {
+			const [key, value] = splitEnvironmentPair(pair);
+			const written = quoteDotenvValue(value);
+			if (written === null) {
+				throw new Error(
+					`The environment variable ${JSON.stringify(key)} ${UNQUOTABLE_DOTENV_VALUE}, so the application's .env cannot hold it. Change the value, or turn off "Create Environment File".`,
+				);
+			}
+			return `${key}=${written}`;
+		})
+		.join("\n");
 
 /**
  * Shell commands that write `content` to the `.env` next to `directory` (the

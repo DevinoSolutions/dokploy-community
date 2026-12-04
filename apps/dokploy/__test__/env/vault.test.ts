@@ -1,3 +1,4 @@
+import { parse } from "dotenv";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const findMany = vi.fn();
@@ -12,7 +13,14 @@ vi.mock("@dokploy/server/db", () => ({
 	},
 }));
 
-import { prepareEnvironmentVariables } from "@dokploy/server/utils/docker/utils";
+import { getAppEnvFileContent } from "@dokploy/server/utils/builders/utils";
+import { buildEnvFileContent } from "@dokploy/server/utils/docker/env-file";
+import {
+	getEnvironmentVariablesObject,
+	mergePredefinedEnvVariables,
+	prepareEnvironmentVariables,
+	prepareEnvironmentVariablesForFile,
+} from "@dokploy/server/utils/docker/utils";
 import {
 	getVaultResolutionMessage,
 	resolveVaultReferences,
@@ -991,7 +999,8 @@ describe("vault resolution failures (T-11775)", () => {
 		},
 		assignments: assignedEverywhere,
 	};
-	const missingField = 'HashiCorp Vault: field "NOPE" not found in secret "app"';
+	const missingField =
+		'HashiCorp Vault: field "NOPE" not found in secret "app"';
 
 	it("raises a VaultResolutionError with the provider's own message", async () => {
 		findMany.mockResolvedValue([hashicorp]);
@@ -1037,5 +1046,198 @@ describe("vault resolution failures (T-11775)", () => {
 		expect(getVaultResolutionMessage(new Error("boom"))).toBeNull();
 		expect(getVaultResolutionMessage("boom")).toBeNull();
 		expect(getVaultResolutionMessage(undefined)).toBeNull();
+	});
+});
+
+describe("vault values that dotenv cannot read unquoted", () => {
+	// Five lines: BEGIN, three body lines, END. Unquoted, dotenv keeps only the first.
+	const PEM = [
+		"-----BEGIN PRIVATE KEY-----",
+		"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7",
+		"Vq8fQ3ZrXg5mJp0sT1uYkL2wN4bD6eH8iK0oP2qR4sU6tW8xY0z",
+		"aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV1wX2yZ3aB4cD5eF6g==",
+		"-----END PRIVATE KEY-----",
+	].join("\n");
+
+	const withSecrets = (secrets: Record<string, string>) => {
+		findMany.mockResolvedValue([
+			{
+				name: "prod",
+				providerType: "doppler",
+				config: { providerType: "doppler", serviceToken: "dp.st.token" },
+				assignments: assignedEverywhere,
+			},
+		]);
+		mockFetch.mockResolvedValue(jsonResponse(secrets));
+	};
+
+	const application = (
+		env: Partial<Record<"env" | "buildArgs" | "buildSecrets", string>>,
+	) => ({
+		env: env.env ?? null,
+		buildArgs: env.buildArgs ?? null,
+		buildSecrets: env.buildSecrets ?? null,
+		environment: {
+			environmentId: "env-1",
+			env: "",
+			project: { projectId: "proj-1", env: "", organizationId: "org-1" },
+		},
+	});
+
+	it("keeps a whole PEM key in the compose .env", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({ env: "PRIVATE_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1" }),
+		);
+		const lines = prepareEnvironmentVariablesForFile(resolved.env, "", "");
+
+		expect(lines).toEqual([`PRIVATE_KEY="${PEM}"`, 'AFTER="1"']);
+	});
+
+	it("keeps a whole PEM key in the application container Env", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({ env: "PRIVATE_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1" }),
+		);
+		const Env = prepareEnvironmentVariables(
+			mergePredefinedEnvVariables({ DOKPLOY_APP_NAME: "app" }, resolved.env),
+			resolved.environment.project.env,
+			resolved.environment.env,
+		);
+
+		expect(Env).toEqual([
+			"DOKPLOY_APP_NAME=app",
+			`PRIVATE_KEY=${PEM}`,
+			"AFTER=1",
+		]);
+	});
+
+	it("keeps a whole PEM key in build args and build secrets", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({
+				buildArgs: "SIGNING_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1",
+				buildSecrets: "NPM_KEY=${{vault.prod.PRIVATE_KEY}}",
+			}),
+		);
+		const args = prepareEnvironmentVariables(
+			resolved.buildArgs ?? null,
+			"",
+			"",
+		);
+		const secrets = getEnvironmentVariablesObject(
+			resolved.buildSecrets ?? null,
+			"",
+			"",
+		);
+
+		expect(args).toEqual([`SIGNING_KEY=${PEM}`, "AFTER=1"]);
+		expect(secrets).toEqual({ NPM_KEY: PEM });
+		expect(buildEnvFileContent([["SIGNING_KEY", PEM]])).toBe(
+			`SIGNING_KEY='${PEM}'\n`,
+		);
+	});
+
+	it("keeps a whole PEM key in the application's own .env, read back by dotenv", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({ env: "PRIVATE_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1" }),
+		);
+		const content = getAppEnvFileContent(resolved.env, "", "");
+
+		expect(content).toBe(`PRIVATE_KEY='${PEM}'\nAFTER=1`);
+		expect(parse(content)).toEqual({ PRIVATE_KEY: PEM, AFTER: "1" });
+	});
+
+	it.each([
+		["a #", "pa#ss"],
+		["a quote at both ends", '"wrapped"'],
+		["surrounding spaces", "  padded  "],
+		["a single quote and a newline", "it's\nmulti-line"],
+	])("keeps a value with %s whole", async (_what, value) => {
+		withSecrets({ VALUE: value });
+
+		const resolved = await resolveVaultReferences(
+			"VALUE=${{vault.prod.VALUE}}\nAFTER=1",
+			scope,
+		);
+
+		expect(parse(resolved ?? "")).toEqual({ VALUE: value, AFTER: "1" });
+		expect(prepareEnvironmentVariables(resolved, "", "")).toEqual([
+			`VALUE=${value}`,
+			"AFTER=1",
+		]);
+	});
+
+	it("quotes a value holding a single quote with backticks", async () => {
+		withSecrets({ VALUE: "it's\nsecret" });
+
+		expect(
+			await resolveVaultReferences("VALUE=${{vault.prod.VALUE}}", scope),
+		).toBe("VALUE=`it's\nsecret`");
+	});
+
+	it("refuses a value no dotenv quoting can carry, without echoing it", async () => {
+		withSecrets({ VALUE: "it's `both`\nhunter2" });
+
+		const error = await resolveVaultReferences(
+			"VALUE=${{vault.prod.VALUE}}",
+			scope,
+		).catch((caught) => caught);
+
+		expect(error).toBeInstanceOf(VaultResolutionError);
+		expect(error.message).toContain('"VALUE"');
+		expect(error.message).toContain('"prod"');
+		expect(error.message).not.toContain("hunter2");
+	});
+
+	it("leaves a value that needs no quotes byte for byte as before", async () => {
+		withSecrets({ VALUE: "postgres://user:p@ss$word=1@db:5432/app?x='y'" });
+
+		expect(
+			await resolveVaultReferences(
+				"VALUE=${{vault.prod.VALUE}}\n  SPACED = ${{vault.prod.VALUE}}  ",
+				scope,
+			),
+		).toBe(
+			"VALUE=postgres://user:p@ss$word=1@db:5432/app?x='y'\n  SPACED = postgres://user:p@ss$word=1@db:5432/app?x='y'  ",
+		);
+	});
+
+	it("leaves a reference the panel already quotes as it was", async () => {
+		withSecrets({ VALUE: "a#b\nc" });
+
+		expect(
+			await resolveVaultReferences(
+				"SINGLE='${{vault.prod.VALUE}}'\nDOUBLE=\"${{vault.prod.VALUE}}\"",
+				scope,
+			),
+		).toBe("SINGLE='a#b\nc'\nDOUBLE=\"a#b\nc\"");
+	});
+
+	it("leaves a reference embedded in a longer value as it was", async () => {
+		withSecrets({ VALUE: "a#b\nc" });
+
+		expect(
+			await resolveVaultReferences(
+				"URL=prefix-${{vault.prod.VALUE}}\nTAIL=${{vault.prod.VALUE}}-suffix",
+				scope,
+			),
+		).toBe("URL=prefix-a#b\nc\nTAIL=a#b\nc-suffix");
+	});
+
+	it("leaves a reference inside an earlier multi-line quoted value as it was", async () => {
+		withSecrets({ VALUE: "a#b" });
+
+		expect(
+			await resolveVaultReferences(
+				'BLOCK="first\nNESTED=${{vault.prod.VALUE}}\nlast"',
+				scope,
+			),
+		).toBe('BLOCK="first\nNESTED=a#b\nlast"');
 	});
 });
