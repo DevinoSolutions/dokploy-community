@@ -221,6 +221,13 @@ void app
 				// registerShutdownHandler): no tick may enqueue a deploy into a queue
 				// that is draining.
 				process.prependListener("SIGTERM", stopGithubDeploymentsPoller);
+				// "Redeploy when a vault secret changes" (opt-in per service): a
+				// periodic check that queues a deploy when a ${{vault.*}} value a
+				// service uses changed. Started after the restore, like the poller.
+				const { startVaultRedeployPoller } = await import(
+					"./queues/vault-redeploy-poller"
+				);
+				startVaultRedeployPoller();
 			}
 		} catch (e) {
 			console.error("Main Server Error", e);

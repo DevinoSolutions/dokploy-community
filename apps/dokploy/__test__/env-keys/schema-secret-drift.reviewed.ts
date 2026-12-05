@@ -37,6 +37,10 @@ export const REVIEWED_NOT_SECRET: Record<string, string> = {
 	"deployment.pinnedPatchDigest": "content digest of a patch set",
 	"gha_connection.deployedDigests": "image digests of releases",
 	"gha_release.digests": "image digests of a release",
+	"vault_redeploy_state.appliedRefsDigest":
+		"digest of the vault reference names a service uses, no value",
+	"vault_redeploy_state.pendingRefsDigest":
+		"digest of the vault reference names a service uses, no value",
 	"deployment_cancel_audit.apiKeyId":
 		"id of the API key that cancelled, not the key",
 	"dodomain_integration.webhookEndpointId":

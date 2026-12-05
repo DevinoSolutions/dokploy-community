@@ -112,6 +112,7 @@ export * from "./services/uptimely";
 export * from "./services/uptimely-deploy";
 export * from "./services/user";
 export * from "./services/vault-provider";
+export * from "./services/vault-redeploy";
 export * from "./services/volume-backups";
 export * from "./services/web-server-settings";
 export * from "./setup/config-paths";

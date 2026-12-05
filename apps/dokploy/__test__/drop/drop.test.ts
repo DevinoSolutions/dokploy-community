@@ -59,6 +59,7 @@ const baseApp: ApplicationNested = {
 	triggerType: "push",
 	appName: "",
 	autoDeploy: true,
+	vaultRedeployOnChange: false,
 	endpointSpecSwarm: null,
 	serverId: "",
 	registryUrl: "",

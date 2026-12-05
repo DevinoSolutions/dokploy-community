@@ -235,6 +235,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"snapvisorProjectName",
 		"suffix",
 		"triggerType",
+		"vaultRedeployOnChange",
 		"watchPaths",
 	],
 	destinations: [

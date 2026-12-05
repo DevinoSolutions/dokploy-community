@@ -180,6 +180,10 @@ export const applications = pgTable("application", {
 	buildPath: text("buildPath").default("/"),
 	triggerType: triggerType("triggerType").default("push"),
 	autoDeploy: boolean("autoDeploy").$defaultFn(() => true),
+	// Redeploy when a ${{vault.*}} value it uses changes (docs/vault-redeploy-on-change.md).
+	vaultRedeployOnChange: boolean("vaultRedeployOnChange")
+		.notNull()
+		.default(false),
 	// Gitlab
 	gitlabProjectId: integer("gitlabProjectId"),
 	gitlabRepository: text("gitlabRepository"),

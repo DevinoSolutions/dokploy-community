@@ -6,6 +6,7 @@ import {
 	endQueuedLiveBuild,
 	notWaitingForGithubRun,
 } from "@dokploy/server/services/live-build-claim";
+import { promoteVaultFingerprint } from "@dokploy/server/services/vault-redeploy";
 import { getWebServerSettings } from "@dokploy/server/services/web-server-settings";
 import { resolveComposeRolling } from "@dokploy/server/utils/builders/compose-rolling";
 import {
@@ -231,6 +232,10 @@ export const markDeploymentDoneUnlessCancelled = async (
 			),
 		)
 		.returning({ deploymentId: deployments.deploymentId });
+	if (updated.length > 0) {
+		// The values this deployment resolved are the running ones now.
+		await promoteVaultFingerprint(deploymentId);
+	}
 	return updated.length > 0;
 };
 

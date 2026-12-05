@@ -75,6 +75,10 @@ import {
 	serviceStatusResult,
 	shapeServiceRead,
 } from "@dokploy/server/services/service-secrets";
+import {
+	getVaultRedeployStatus,
+	resetVaultRedeployState,
+} from "@dokploy/server/services/vault-redeploy";
 import { checkoutPathSchema } from "@dokploy/server/utils/compose-path";
 import { assertGitUrlSaveable } from "@dokploy/server/utils/providers/git-url";
 import { watchPathsSaveGuard } from "@dokploy/server/utils/watch-paths/assert-watch-paths-saveable";
@@ -1246,6 +1250,13 @@ export const applicationRouter = createTRPCRouter({
 				);
 			}
 
+			// Switching "Redeploy when a vault secret changes" forgets what was
+			// recorded, so the next check takes a fresh baseline.
+			const vaultSettingChanged =
+				input.vaultRedeployOnChange !== undefined &&
+				(await findApplicationById(applicationId)).vaultRedeployOnChange !==
+					input.vaultRedeployOnChange;
+
 			const updateApp = await updateApplication(applicationId, {
 				...rest,
 			});
@@ -1256,6 +1267,9 @@ export const applicationRouter = createTRPCRouter({
 					message: "Error updating application",
 				});
 			}
+			if (vaultSettingChanged) {
+				await resetVaultRedeployState("application", applicationId);
+			}
 			await audit(ctx, {
 				action: "update",
 				resourceType: "application",
@@ -1263,6 +1277,34 @@ export const applicationRouter = createTRPCRouter({
 				resourceName: updateApp.appName,
 			});
 			return true;
+		}),
+	vaultRedeployStatus: protectedProcedure
+		.meta({
+			openapi: {
+				method: "GET",
+				path: "/application.vaultRedeployStatus",
+				description:
+					"Status of 'Redeploy when a vault secret changes' for one application: whether it is on, whether its env uses ${{vault.*}} references, when the last check ran and how it ended, whether the values differ from the running deployment, the last resolution error (redacted) and when a redeploy was queued. Never returns a value or a fingerprint.",
+			},
+		})
+		.input(apiReadApplication)
+		.query(async ({ input, ctx }) => {
+			await checkServiceAccess(ctx, input.applicationId, "read");
+			const application = await findApplicationById(input.applicationId);
+			if (
+				application.environment.project.organizationId !==
+				ctx.session.activeOrganizationId
+			) {
+				throw new TRPCError({
+					code: "UNAUTHORIZED",
+					message: "You are not authorized to access this application",
+				});
+			}
+			return getVaultRedeployStatus(
+				"application",
+				application,
+				application.applicationId,
+			);
 		}),
 	getDeployHooks: protectedProcedure
 		.input(z.object({ applicationId: z.string().min(1) }))
