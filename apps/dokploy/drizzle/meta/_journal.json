@@ -1667,6 +1667,13 @@
       "when": 1794910000000,
       "tag": "0238_fork_schema_catchup_v4",
       "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1796462416452,
+      "tag": "0239_vault_redeploy_on_change",
+      "breakpoints": true
     }
   ]
 }

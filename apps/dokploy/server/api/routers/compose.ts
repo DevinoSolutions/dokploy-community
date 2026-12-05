@@ -84,13 +84,16 @@ import {
 	findMemberByUserId,
 	hasPermission,
 } from "@dokploy/server/services/permission";
-
 import {
 	deletedServiceResult,
 	listEnvKeys,
 	movedServiceResult,
 	shapeServiceRead,
 } from "@dokploy/server/services/service-secrets";
+import {
+	getVaultRedeployStatus,
+	resetVaultRedeployState,
+} from "@dokploy/server/services/vault-redeploy";
 import {
 	type CompleteTemplate,
 	fetchTemplateFiles,
@@ -526,7 +529,16 @@ export const composeRouter = createTRPCRouter({
 			// A stack that stays on GitHub Actions keeps its source type: the editor's "raw" is not a change.
 			const { sourceType: _kept, ...withoutSourceType } = withStatusOut;
 			const update = keepProvider ? withoutSourceType : withStatusOut;
+			// Switching "Redeploy when a vault secret changes" forgets what was
+			// recorded, so the next check takes a fresh baseline.
+			const vaultSettingChanged =
+				input.vaultRedeployOnChange !== undefined &&
+				(await findComposeById(input.composeId)).vaultRedeployOnChange !==
+					input.vaultRedeployOnChange;
 			const updated = await updateCompose(input.composeId, update);
+			if (vaultSettingChanged) {
+				await resetVaultRedeployState("compose", input.composeId);
+			}
 			await audit(ctx, {
 				action: "update",
 				resourceType: "compose",
@@ -534,6 +546,30 @@ export const composeRouter = createTRPCRouter({
 				resourceName: updated?.name,
 			});
 			return updated;
+		}),
+	vaultRedeployStatus: protectedProcedure
+		.meta({
+			openapi: {
+				method: "GET",
+				path: "/compose.vaultRedeployStatus",
+				description:
+					"Status of 'Redeploy when a vault secret changes' for one compose: whether it is on, whether its env uses ${{vault.*}} references, when the last check ran and how it ended, whether the values differ from the running deployment, the last resolution error (redacted) and when a redeploy was queued. Never returns a value or a fingerprint.",
+			},
+		})
+		.input(apiReadCompose)
+		.query(async ({ input, ctx }) => {
+			await checkServiceAccess(ctx, input.composeId, "read");
+			const stack = await findComposeById(input.composeId);
+			if (
+				stack.environment.project.organizationId !==
+				ctx.session.activeOrganizationId
+			) {
+				throw new TRPCError({
+					code: "UNAUTHORIZED",
+					message: "You are not authorized to access this compose",
+				});
+			}
+			return getVaultRedeployStatus("compose", stack, stack.composeId);
 		}),
 	saveEnvironment: protectedProcedure
 		.input(apiSaveEnvironmentVariablesCompose)

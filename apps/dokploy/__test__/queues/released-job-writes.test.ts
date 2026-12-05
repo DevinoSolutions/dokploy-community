@@ -1,3 +1,4 @@
+import { deployments } from "@dokploy/server/db/schema";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryQueue } from "../../server/queues/in-memory-queue";
 import type { DeploymentJob } from "../../server/queues/queue-types";
@@ -176,7 +177,12 @@ describe("late success of a released job", () => {
 
 		expect(inJob).toBe(true);
 		expect(outside).toBe(true);
-		expect(mocks.update).toHaveBeenCalledTimes(2);
+		// One write of the deployment row each; the other writes are the
+		// vault-redeploy bookkeeping of a deployment that ended done.
+		const deploymentWrites = mocks.update.mock.calls.filter(
+			([table]) => table === deployments,
+		);
+		expect(deploymentWrites).toHaveLength(2);
 	});
 });
 

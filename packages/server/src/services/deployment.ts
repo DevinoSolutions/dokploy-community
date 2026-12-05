@@ -57,6 +57,10 @@ import {
 import { removeRollbackById } from "./rollbacks";
 import { findScheduleById } from "./schedule";
 import { findServerById, type Server } from "./server";
+import {
+	noteDeployVaultFingerprint,
+	promoteVaultFingerprint,
+} from "./vault-redeploy";
 import { findVolumeBackupById } from "./volume-backups";
 
 export type ServicePath = { href: string | null; label: string };
@@ -278,6 +282,13 @@ export const createDeployment = async (
 				message: "Error creating the deployment",
 			});
 		}
+		// Redeploy-on-vault-change: the values this deploy is about to resolve.
+		await noteDeployVaultFingerprint(
+			"application",
+			application,
+			application.applicationId,
+			deploymentCreate[0].deploymentId,
+		);
 		return deploymentCreate[0];
 	} catch (error) {
 		await db
@@ -450,6 +461,13 @@ echo "Initializing deployment\n" >> ${logFilePath};
 				message: "Error creating the deployment",
 			});
 		}
+		// Redeploy-on-vault-change: the values this deploy is about to resolve.
+		await noteDeployVaultFingerprint(
+			"compose",
+			compose,
+			compose.composeId,
+			deploymentCreate[0].deploymentId,
+		);
 		return deploymentCreate[0];
 	} catch (error) {
 		await db
@@ -1169,6 +1187,10 @@ export const updateDeploymentStatus = async (
 		trackDeploymentResult(deploymentId, deploymentStatus).catch((error) =>
 			console.error("Failed to track deployment result", error),
 		);
+	}
+	if (deploymentStatus === "done" && application.length > 0) {
+		// The values this deployment resolved are the running ones now.
+		await promoteVaultFingerprint(deploymentId);
 	}
 
 	return application;
