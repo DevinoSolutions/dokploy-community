@@ -24,6 +24,7 @@ import {
 import { api } from "@/utils/api";
 import { DockerTerminalModal } from "../../settings/web-server/docker-terminal-modal";
 import { redeployCopy } from "../../shared/gha-provider-model";
+import { VaultRedeploySwitch } from "../../shared/vault-redeploy-switch";
 
 interface Props {
 	composeId: string;
@@ -301,6 +302,9 @@ export const ComposeActions = ({ composeId }: Props) => {
 						className="flex flex-row gap-2 items-center data-[state=checked]:bg-primary"
 					/>
 				</div>
+			)}
+			{canUpdateService && (
+				<VaultRedeploySwitch serviceType="compose" serviceId={composeId} />
 			)}
 		</div>
 	);
