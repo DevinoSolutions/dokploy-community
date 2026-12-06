@@ -6,9 +6,13 @@ Release notes for Dokploy Community Edition, newest first. The same notes, with 
 
 Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.2. An image-only rollback to v0.31.4-community.2 keeps working.
 
+**Security.**
+
+- `dompurify` is updated to 3.5.0 (GHSA-hrxw-jjj6-2g2j).
+
 **Changed.**
 
-- Applications that deploy a prebuilt image now deploy and log on the server that runs them, not on the build server. Their logs are pulled in with the application's build registry when it matches the image, and a refused deploy no longer depends on the build server. Kill build does not stop the image pull for these applications, the same as for image applications without a build server.
+- Applications that deploy a prebuilt image now deploy and log on the server that runs them, not on the build server. The image pull signs in with the application's build registry when that registry matches the image, and the message for a refused deploy no longer depends on the build server. Kill build does not stop the image pull for these applications, the same as for image applications without a build server.
 - The telemetry `serverStatus` call is limited to the local host.
 - `user.getBackups` returns only the columns it needs.
 
