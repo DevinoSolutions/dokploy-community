@@ -224,6 +224,13 @@ export const createDeployment = async (
 	// See packages/server/src/services/build-policy/README.md
 	options?: {
 		buildServerId?: string | null;
+		/**
+		 * Create the log on the serving host and record no build server, whatever the
+		 * application's own `buildServerId` is (T-25329): a prebuilt-image deploy has
+		 * nothing to run on it. A `buildServerId` passed above (an enforced policy) wins.
+		 * Needed because `buildServerId: null` falls through to the application's.
+		 */
+		logOnServingHost?: boolean;
 		/** Where the image was built (T-12149); see build-origin-shared.ts. Null/omitted = not recorded. */
 		buildOrigin?: BuildOrigin | null;
 		buildRunUrl?: string | null;
@@ -233,7 +240,9 @@ export const createDeployment = async (
 	await removeLastTenDeployments(deployment.applicationId, "application");
 	const origin = buildOriginColumns(options);
 	try {
-		const buildServerId = options?.buildServerId ?? application.buildServerId;
+		const buildServerId =
+			options?.buildServerId ??
+			(options?.logOnServingHost ? null : application.buildServerId);
 		const serverId = buildServerId || application.serverId;
 
 		const { LOGS_PATH } = paths(!!serverId);
