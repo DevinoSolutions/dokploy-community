@@ -108,7 +108,9 @@ describe("pre-pull with a build registry only", () => {
 		expect(command).not.toContain("--config");
 	});
 
-	it("matches the pinned image of a deploy by digest, as getAuthConfig does", async () => {
+	it("matches the image the script pulls, not a pinned buildPolicyImage", async () => {
+		// getAuthConfig matches the swarm pull on the pinned image; this script
+		// always pulls dockerImage, so only dockerImage decides its login.
 		await buildRemoteDocker(
 			application({
 				dockerImage: "ghcr.io/acme/web@sha256:abc",
@@ -116,7 +118,14 @@ describe("pre-pull with a build registry only", () => {
 			}),
 			null,
 		);
+		expect(mocks.runDockerLogin).not.toHaveBeenCalled();
 
+		await buildRemoteDocker(
+			application({
+				buildPolicyImage: "ghcr.io/acme/web@sha256:def",
+			}),
+			null,
+		);
 		expect(mocks.runDockerLogin).toHaveBeenCalledTimes(1);
 	});
 

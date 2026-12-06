@@ -44,7 +44,8 @@ echo ${quote([`Pulling ${dockerImage}`])};
 
 		// The registry whose login the pull uses, in the order getAuthConfig gives the
 		// swarm pull: the attached registry, then the application's own username and
-		// password, then the build registry when the image lives there (a service
+		// password, then the build registry when the image this script pulls (`dockerImage`,
+		// never the pinned `buildPolicyImage`) lives there (a service
 		// cut over to GitHub Actions keeps an old buildRegistryId while its image is
 		// on ghcr.io). The pull runs on the serving host, which has no login of the
 		// build registry of its own (T-25329).
@@ -52,10 +53,7 @@ echo ${quote([`Pulling ${dockerImage}`])};
 			registry ??
 			(!(username && password) &&
 			buildRegistry &&
-			registryUrlMatchesImage(
-				buildRegistry.registryUrl,
-				application.buildPolicyImage || dockerImage,
-			)
+			registryUrlMatchesImage(buildRegistry.registryUrl, dockerImage)
 				? buildRegistry
 				: null);
 

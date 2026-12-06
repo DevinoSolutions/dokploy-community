@@ -772,9 +772,9 @@ describe("who cancelled, in the fork cancel trail", () => {
 	});
 });
 
-// T-25329: a prebuilt-image application deploys on its serving host whatever
-// build server it has configured, so its deployments record none and it is
-// stopped like an application that has no build server.
+// T-25329: a prebuilt-image application with a build server deploys on its
+// serving host, where no targeted kill exists yet: killBuild must stay a no-op
+// for it rather than fall back to the host-wide pkill.
 describe("application.killBuild for a prebuilt-image application with a build server", () => {
 	const image = (extra = {}) => ({
 		applicationId: "a1",
@@ -787,20 +787,21 @@ describe("application.killBuild for a prebuilt-image application with a build se
 		...extra,
 	});
 
+	// The generic pkill matches "docker build" only: it cannot stop this pull, but
+	// it could interrupt another application's build on the serving host.
 	it.each([
 		["a Docker image", "docker"],
 		["a GitHub Actions service", "github-actions"],
 	])(
-		"%s takes the generic stop on the serving host",
+		"%s never takes the host-wide pkill and does not throw",
 		async (_n, sourceType) => {
 			mocks.findApplicationById.mockResolvedValue(image({ sourceType }));
 
-			await applicationCaller.killBuild({ applicationId: "a1" });
+			await expect(
+				applicationCaller.killBuild({ applicationId: "a1" }),
+			).resolves.not.toThrow();
 
-			expect(mocks.killDockerBuild).toHaveBeenCalledWith(
-				"application",
-				"serving-1",
-			);
+			expect(mocks.killDockerBuild).not.toHaveBeenCalled();
 		},
 	);
 

@@ -55,7 +55,6 @@ import {
 	buildOriginJobFields,
 	describeServiceBuild,
 } from "@dokploy/server/services/build-origin-shared";
-import { deploysOnServingHost } from "@dokploy/server/services/deploy-host";
 import { removeGhaConnectionsForServices } from "@dokploy/server/services/gha-connect/store";
 import { canEditDeployGitSource } from "@dokploy/server/services/git-provider";
 import {
@@ -1578,13 +1577,10 @@ export const applicationRouter = createTRPCRouter({
 				type: "application",
 				applicationId: input.applicationId,
 			});
-			// A prebuilt-image application deploys on its serving host whatever
-			// build server it has (T-25329): its deployments record none, so it is
-			// stopped exactly like one that has no build server.
-			if (
-				!remote.usesBuildServer &&
-				(!application.buildServerId || deploysOnServingHost(application))
-			) {
+			// Not for an application with a build server, even a prebuilt image that
+			// deploys on the serving host: this pkill matches "docker build" only, so
+			// it cannot stop that pull but could interrupt another app's build here.
+			if (!remote.usesBuildServer && !application.buildServerId) {
 				await killDockerBuild("application", application.serverId);
 			}
 			// One entry per deployment it stopped, so each cancelled deployment can
