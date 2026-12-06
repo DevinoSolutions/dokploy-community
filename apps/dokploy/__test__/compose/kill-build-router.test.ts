@@ -771,3 +771,73 @@ describe("who cancelled, in the fork cancel trail", () => {
 		});
 	});
 });
+
+// T-25329: a prebuilt-image application with a build server deploys on its
+// serving host, where no targeted kill exists yet: killBuild must stay a no-op
+// for it rather than fall back to the host-wide pkill.
+describe("application.killBuild for a prebuilt-image application with a build server", () => {
+	const image = (extra = {}) => ({
+		applicationId: "a1",
+		name: "app",
+		sourceType: "docker",
+		serverId: "serving-1",
+		buildServerId: "build-1",
+		rollbackActive: false,
+		rollbackRegistry: null,
+		...extra,
+	});
+
+	// The generic pkill matches "docker build" only: it cannot stop this pull, but
+	// it could interrupt another application's build on the serving host.
+	it.each([
+		["a Docker image", "docker"],
+		["a GitHub Actions service", "github-actions"],
+	])(
+		"%s never takes the host-wide pkill and does not throw",
+		async (_n, sourceType) => {
+			mocks.findApplicationById.mockResolvedValue(image({ sourceType }));
+
+			await expect(
+				applicationCaller.killBuild({ applicationId: "a1" }),
+			).resolves.not.toThrow();
+
+			expect(mocks.killDockerBuild).not.toHaveBeenCalled();
+		},
+	);
+
+	it("does not pkill when a build-server deployment was stopped (the rollback push)", async () => {
+		mocks.findApplicationById.mockResolvedValue(
+			image({ rollbackActive: true, rollbackRegistry: { registryId: "r1" } }),
+		);
+		mocks.cancelBuildServerDeploymentsForService.mockResolvedValue({
+			deploymentIds: [],
+			usesBuildServer: true,
+			cancelled: 1,
+			warnings: [],
+		});
+
+		await applicationCaller.killBuild({ applicationId: "a1" });
+
+		expect(mocks.killDockerBuild).not.toHaveBeenCalled();
+	});
+
+	it("never pkills the serving host while the rollback push can run on the build server", async () => {
+		mocks.findApplicationById.mockResolvedValue(
+			image({ rollbackActive: true, rollbackRegistry: { registryId: "r1" } }),
+		);
+
+		await applicationCaller.killBuild({ applicationId: "a1" });
+
+		expect(mocks.killDockerBuild).not.toHaveBeenCalled();
+	});
+
+	it("an application that builds still never pkills the serving host", async () => {
+		mocks.findApplicationById.mockResolvedValue(
+			image({ sourceType: "github" }),
+		);
+
+		await applicationCaller.killBuild({ applicationId: "a1" });
+
+		expect(mocks.killDockerBuild).not.toHaveBeenCalled();
+	});
+});

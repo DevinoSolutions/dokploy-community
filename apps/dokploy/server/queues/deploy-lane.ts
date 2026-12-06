@@ -128,8 +128,10 @@ export const dbLaneReaders: LaneReaders = {
 
 /**
  * A Docker-image application pulls its image and never builds. With a build
- * server the pull, retag and push run on that server, the host the build cap
- * protects, so it stays in the build lane.
+ * server it stays in the build lane: the pull runs on the build server only when
+ * the application pushes a rollback image or an enforced build policy names a
+ * build server (see services/deploy-host.ts); otherwise it runs on the serving
+ * host. The lane reads neither, so it answers `build`, the conservative lane.
  */
 const isPullApplication = (
 	row: LaneApplicationRow | null | undefined,

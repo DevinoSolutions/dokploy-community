@@ -15,6 +15,7 @@ import {
 	parseBuildRunUrl,
 } from "./build-origin-shared";
 import { findComposeById } from "./compose";
+import { deploysOnServingHost } from "./deploy-host";
 import { removeLastTenDeployments } from "./deployment";
 import { appendLogLine } from "./deployment-cancel";
 import {
@@ -178,7 +179,11 @@ const loadTarget: RegisterDeps["loadTarget"] = async (input) => {
 			serviceId: application.applicationId,
 			appName: application.appName,
 			serverId: application.serverId ?? null,
-			buildServerId: application.buildServerId ?? null,
+			// A prebuilt-image service (a GitHub Actions one reads as one) registers and logs on
+			// its serving host: no build server may be needed for the live row (T-25329).
+			buildServerId: deploysOnServingHost(application)
+				? null
+				: (application.buildServerId ?? null),
 			dokployBuilds:
 				inferBuildOriginFromSource({
 					kind: "application",

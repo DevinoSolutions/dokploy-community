@@ -1577,6 +1577,9 @@ export const applicationRouter = createTRPCRouter({
 				type: "application",
 				applicationId: input.applicationId,
 			});
+			// Not for an application with a build server, even a prebuilt image that
+			// deploys on the serving host: this pkill matches "docker build" only, so
+			// it cannot stop that pull but could interrupt another app's build here.
 			if (!remote.usesBuildServer && !application.buildServerId) {
 				await killDockerBuild("application", application.serverId);
 			}

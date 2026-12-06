@@ -57,6 +57,7 @@ import {
 	runBuildPolicyPreBuildGate,
 	toBuildPolicyUnit,
 } from "./build-policy/apply";
+import { deploysOnServingHost, resolveDeployHost } from "./deploy-host";
 import {
 	createDeployment,
 	createDeploymentPreview,
@@ -354,10 +355,8 @@ export const deployApplication = async ({
 		});
 		throw error;
 	}
-	const serverId =
-		buildPolicy.buildServerId ||
-		application.buildServerId ||
-		application.serverId;
+	// A prebuilt-image application runs on its serving host (T-25329).
+	const serverId = resolveDeployHost(application, buildPolicy);
 	// <<< build-policy hook 1/4
 	const applicationEntity = {
 		...application,
@@ -388,6 +387,7 @@ export const deployApplication = async ({
 			// build-policy hook: create the log on the host that will build.
 			{
 				buildServerId: buildPolicy.buildServerId,
+				logOnServingHost: deploysOnServingHost(application, buildPolicy),
 				...resolveDeploymentBuildOrigin({
 					requestedOrigin: buildOrigin,
 					requestedRunUrl: buildRunUrl,
@@ -674,10 +674,8 @@ export const rebuildApplication = async ({
 		});
 		throw error;
 	}
-	const serverId =
-		buildPolicy.buildServerId ||
-		application.buildServerId ||
-		application.serverId;
+	// A prebuilt-image application runs on its serving host (T-25329).
+	const serverId = resolveDeployHost(application, buildPolicy);
 	// <<< build-policy hook 1/4
 	const buildLink = `${await getDokployUrl()}/dashboard/project/${application.environment.projectId}/environment/${application.environmentId}/services/application/${application.applicationId}?tab=deployments`;
 
@@ -704,6 +702,7 @@ export const rebuildApplication = async ({
 			// build-policy hook: create the log on the host that will build.
 			{
 				buildServerId: buildPolicy.buildServerId,
+				logOnServingHost: deploysOnServingHost(application, buildPolicy),
 				...resolveDeploymentBuildOrigin({
 					requestedOrigin: buildOrigin,
 					requestedRunUrl: buildRunUrl,
