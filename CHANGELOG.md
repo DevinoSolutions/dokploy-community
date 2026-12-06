@@ -8,7 +8,7 @@ Upgrade notes: no database migration and nothing to configure. This release incl
 
 **Security.**
 
-- `dompurify` is updated to 3.5.0 (GHSA-hrxw-jjj6-2g2j).
+- `dompurify` is updated to 3.5.1 (GHSA-hrxw-jjj6-2g2j).
 
 **Changed.**
 

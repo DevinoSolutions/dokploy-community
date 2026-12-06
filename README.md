@@ -124,7 +124,7 @@ Only what upstream Dokploy does not ship. The **[changelog](https://github.com/D
 ## What's new in v0.31.4-community.3
 
 - Prebuilt-image applications now deploy and log on the server that runs them instead of the build server. The image pull signs in with the app's build registry when that registry matches the image, and the message for a refused deploy no longer depends on the build server.
-- Security: `dompurify` is updated to 3.5.0 (GHSA-hrxw-jjj6-2g2j).
+- Security: `dompurify` is updated to 3.5.1 (GHSA-hrxw-jjj6-2g2j).
 - Telemetry `serverStatus` is gated to the local host, and `user.getBackups` returns only the columns it needs.
 - Behaviour note: Kill build does not stop the image pull for these applications, the same as image applications without a build server.
 - No database migration, and an image-only rollback to v0.31.4-community.2 keeps working. Full notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)**.
