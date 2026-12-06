@@ -17,6 +17,10 @@ import { quote } from "shell-quote";
 import { getDokployUrl } from "../admin";
 import { updateApplicationStatus } from "../application";
 import {
+	type DeployHostApplication,
+	deploysOnServingHost,
+} from "../deploy-host";
+import {
 	createDeployment,
 	updateDeployment,
 	updateDeploymentStatus,
@@ -182,18 +186,24 @@ export const reportBuildPolicyPlanFailure = async ({
 			projectId: string;
 			project: { name: string; organizationId: string };
 		};
-	};
+	} & DeployHostApplication;
 	titleLog: string;
 	descriptionLog: string;
 	error: unknown;
 }): Promise<void> => {
 	const message = error instanceof Error ? error.message : String(error);
 	try {
-		const deployment = await createDeployment({
-			applicationId: application.applicationId,
-			title: titleLog,
-			description: descriptionLog,
-		});
+		const deployment = await createDeployment(
+			{
+				applicationId: application.applicationId,
+				title: titleLog,
+				description: descriptionLog,
+			},
+			// The refusal is written on the serving host below; for a prebuilt image the
+			// log has to be created there too, or a build server that is down loses
+			// the message (T-25329).
+			{ logOnServingHost: deploysOnServingHost(application) },
+		);
 
 		const command = `echo "${encodeBase64(`\n❌ [build-policy] ${message}\n`)}" | base64 -d >> "${deployment.logPath}";`;
 		try {

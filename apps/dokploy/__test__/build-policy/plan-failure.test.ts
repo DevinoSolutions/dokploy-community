@@ -53,11 +53,17 @@ import {
 } from "@dokploy/server/services/build-policy/apply";
 import { BuildPolicyError } from "@dokploy/server/services/build-policy/errors";
 
-const APPLICATION = (serverId: string | null = "deploy-server-1") => ({
+const APPLICATION = (
+	serverId: string | null = "deploy-server-1",
+	extra: Record<string, unknown> = {},
+) => ({
 	applicationId: "app-1",
 	appName: "sendly-web",
 	name: "Sendly Web",
+	sourceType: "github",
 	serverId,
+	buildServerId: "build-1",
+	...extra,
 	environment: {
 		projectId: "project-1",
 		project: { name: "Sendly", organizationId: "org-1" },
@@ -92,10 +98,38 @@ beforeEach(() => {
 describe("reportBuildPolicyPlanFailure", () => {
 	it("creates the deployment record the refused deploy would have had", async () => {
 		await report();
-		expect(mocks.createDeployment).toHaveBeenCalledWith({
-			applicationId: "app-1",
-			title: "Manual deployment",
-			description: "from the dashboard",
+		expect(mocks.createDeployment).toHaveBeenCalledWith(
+			{
+				applicationId: "app-1",
+				title: "Manual deployment",
+				description: "from the dashboard",
+			},
+			{ logOnServingHost: false },
+		);
+	});
+
+	// T-25329: a prebuilt image never uses the build server, so a build server
+	// that is down must not lose the refusal ("no release yet" and the like).
+	it.each([
+		["a Docker image", "docker"],
+		["a GitHub Actions service", "github-actions"],
+	])("creates the log of %s on the serving host", async (_n, sourceType) => {
+		await report(APPLICATION(null, { sourceType }));
+		expect(mocks.createDeployment).toHaveBeenCalledWith(expect.anything(), {
+			logOnServingHost: true,
+		});
+	});
+
+	it("keeps the build server for a prebuilt image that pushes a rollback image", async () => {
+		await report(
+			APPLICATION(null, {
+				sourceType: "docker",
+				rollbackActive: true,
+				rollbackRegistry: { registryId: "reg-1" },
+			}),
+		);
+		expect(mocks.createDeployment).toHaveBeenCalledWith(expect.anything(), {
+			logOnServingHost: false,
 		});
 	});
 

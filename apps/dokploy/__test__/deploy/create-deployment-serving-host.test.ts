@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	execAsync: vi.fn(),
 	execAsyncRemote: vi.fn(),
 	findApplicationById: vi.fn(),
+	findPreviewDeploymentById: vi.fn(),
 	mkdir: vi.fn(),
 	writeFile: vi.fn(),
 }));
@@ -50,6 +51,14 @@ vi.mock("@dokploy/server/services/application", async (importOriginal) => ({
 	updateApplicationStatus: vi.fn(),
 }));
 
+vi.mock(
+	"@dokploy/server/services/preview-deployment",
+	async (importOriginal) => ({
+		...(await importOriginal<object>()),
+		findPreviewDeploymentById: mocks.findPreviewDeploymentById,
+	}),
+);
+
 vi.mock("@dokploy/server/services/server", async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	findServerById: vi.fn(async (serverId: string) => ({ serverId })),
@@ -61,7 +70,7 @@ vi.mock("@dokploy/server/utils/process/execAsync", async (importOriginal) => ({
 	execAsyncRemote: mocks.execAsyncRemote,
 }));
 
-const { createDeployment } = await import(
+const { createDeployment, createDeploymentPreview } = await import(
 	"@dokploy/server/services/deployment"
 );
 
@@ -145,5 +154,29 @@ describe("createDeployment without it keeps the build server", () => {
 		await deploy({ logOnServingHost: false });
 
 		expect(remoteHosts()).toEqual(["build-1"]);
+	});
+});
+
+describe("previews keep using the build server", () => {
+	it("a preview of a Docker image application still logs on the build server", async () => {
+		mocks.findPreviewDeploymentById.mockResolvedValue({
+			previewDeploymentId: "preview-1",
+			appName: "web-preview-abc",
+			application: {
+				applicationId: "app-1",
+				sourceType: "docker",
+				serverId: "srv-1",
+				buildServerId: "build-1",
+			},
+			compose: null,
+		});
+
+		await createDeploymentPreview({
+			previewDeploymentId: "preview-1",
+			title: "t",
+		} as never);
+
+		expect(remoteHosts()).toEqual(["build-1"]);
+		expect(mocks.inserted[0]).toMatchObject({ buildServerId: "build-1" });
 	});
 });

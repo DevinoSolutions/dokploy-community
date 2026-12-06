@@ -98,6 +98,15 @@ describe("resolveDeployHost", () => {
 		expect(deploysOnServingHost(active)).toBe(false);
 	});
 
+	it("keeps the build server when only the rollback registry id is known", () => {
+		const active = app({
+			rollbackActive: true,
+			rollbackRegistry: undefined,
+			rollbackRegistryId: "reg-1",
+		});
+		expect(resolveDeployHost(active)).toBe("build-1");
+	});
+
 	it("keeps build server, then serving host, for a source that builds", () => {
 		expect(resolveDeployHost(app({ sourceType: "github" }))).toBe("build-1");
 		expect(
