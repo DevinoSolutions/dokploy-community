@@ -6,6 +6,7 @@ import {
 	endQueuedLiveBuild,
 	notWaitingForGithubRun,
 } from "@dokploy/server/services/live-build-claim";
+import { deploysOnServingHost } from "@dokploy/server/services/deploy-host";
 import { getWebServerSettings } from "@dokploy/server/services/web-server-settings";
 import { resolveComposeRolling } from "@dokploy/server/utils/builders/compose-rolling";
 import {
@@ -13,6 +14,8 @@ import {
 	getReleaseCancelKey,
 	getReleaseCancelTarget,
 	getRemoteBuildCancelTarget,
+	getServingHostPullCancelTarget,
+	getServingHostPullKey,
 	parseKillResult,
 	RELEASE_KILL_GRACE_SECONDS,
 	type RemoteBuildKillResult,
@@ -369,15 +372,71 @@ export const runRemoteBuildScript = async (
 };
 
 /**
- * After the build script ended, a build-server deployment that was cancelled
- * meanwhile (the cancel landed once the build was already done, so there was
- * nothing to kill) must not go on to pull and run the image.
+ * What the deploy flow knows about a deployment that can be cancelled: it builds
+ * on a build server (`buildServerId`), or it pulls a prebuilt image on its
+ * serving host under a pid file (`cancelableOnServingHost`, see
+ * `runServingHostScript`).
  */
-export const assertBuildNotCancelled = async (deployment: {
+export interface CancelAwareDeployment {
 	deploymentId: string;
 	buildServerId?: string | null;
-}) => {
-	if (deployment.buildServerId) {
+	cancelableOnServingHost?: boolean;
+}
+
+/**
+ * True for a deployment whose row a cancel claims and whose flow checks that
+ * claim between its steps. Every other deployment keeps its generic stop.
+ */
+export const isCancelAwareDeployment = (
+	deployment: Partial<CancelAwareDeployment>,
+): boolean =>
+	Boolean(deployment.buildServerId) ||
+	deployment.cancelableOnServingHost === true;
+
+/**
+ * Runs the deploy script of a prebuilt-image application that has a build server
+ * on its serving host (T-25543): the pre-pull of the image, with its registry
+ * login, is one command there. It is launched cancelable, in its own session with
+ * a pid file of this deployment, so `application.killBuild` can stop exactly this
+ * pull and nothing else on the host. `serverId` null is the Dokploy host itself.
+ * The command registers before the cancel flag is read, so a cancel that lands
+ * in between finds it (the kill script retries while it is registered).
+ */
+export const runServingHostScript = async (
+	serverId: string | null,
+	commandWithLog: string,
+	deployment: { deploymentId: string },
+) => {
+	const { deploymentId } = deployment;
+	await assertDeploymentNotCancelled(deploymentId);
+	const cancelable = getServingHostPullCancelTarget(deploymentId, !!serverId);
+	const beforeExec = () => assertDeploymentNotCancelled(deploymentId);
+	try {
+		if (serverId) {
+			await execAsyncRemote(serverId, commandWithLog, undefined, {
+				cancelable,
+				beforeExec,
+			});
+		} else {
+			await execAsyncCancelable(commandWithLog, cancelable, { beforeExec });
+		}
+	} catch (error) {
+		// A cancel kills the pull (or drops its connection): that failure is the
+		// cancellation itself, not a pull error.
+		throw await toCancelledErrorIfCancelled(deploymentId, error);
+	}
+};
+
+/**
+ * After the build script ended, a cancel-aware deployment (a build-server build,
+ * or a pull on the serving host) that was cancelled meanwhile (the cancel landed
+ * once the script was already done, so there was nothing to kill) must not go on
+ * to run the image.
+ */
+export const assertBuildNotCancelled = async (
+	deployment: CancelAwareDeployment,
+) => {
+	if (isCancelAwareDeployment(deployment)) {
 		await assertDeploymentNotCancelled(deployment.deploymentId);
 	}
 };
@@ -554,6 +613,13 @@ export interface CancellableDeployment {
 	 * (serverId null: this Dokploy host).
 	 */
 	releaseHost?: { serverId: string | null };
+	/**
+	 * An application whose prebuilt image is pulled on its serving host (T-25543):
+	 * `buildServerId` is null, nothing runs on a build server, and the pull is
+	 * signalled on this host (serverId null: this Dokploy host). The deployment
+	 * log is on the same host.
+	 */
+	servingHostPull?: { serverId: string | null };
 }
 
 export type CancelOutcome =
@@ -675,6 +741,62 @@ const signalReleaseStep = async (
 };
 
 /**
+ * Signals the pull of a deployment's prebuilt image on its serving host (see
+ * `runServingHostScript`): by the deployment's own pid file, so no other
+ * service's process on that host is ever matched. Never throws: a host that
+ * cannot be reached comes back as `UNREACHABLE` with a warning.
+ */
+const stopPullOnServingHost = async (
+	servingHost: { serverId: string | null },
+	deploymentId: string,
+): Promise<{
+	result: RemoteBuildKillResult | "UNREACHABLE";
+	warning?: string;
+}> => {
+	const { serverId } = servingHost;
+	const pullKey = getServingHostPullKey(deploymentId);
+	const where = serverId ? "the serving host" : "the Dokploy host";
+	const Where = serverId ? "The serving host" : "The Dokploy host";
+	let result: RemoteBuildKillResult | "UNREACHABLE" = "UNREACHABLE";
+	let warning: string | undefined;
+	try {
+		const command = getKillRemoteBuildCommand(
+			getServingHostPullCancelTarget(deploymentId, !!serverId),
+		);
+		for (let attempt = 0; ; attempt++) {
+			const { stdout } = await withTimeout(
+				serverId ? execAsyncRemote(serverId, command) : execAsync(command),
+				KILL_TIMEOUT_MS,
+				Where,
+			);
+			result = parseKillResult(stdout);
+			// The pull registers a moment before its pid file exists.
+			if (
+				result === "NONE" &&
+				hasRunningRemoteBuild(pullKey) &&
+				attempt < PID_FILE_RETRIES
+			) {
+				await sleep(PID_FILE_RETRY_MS);
+				continue;
+			}
+			break;
+		}
+		if (result === "NONE" && hasRunningRemoteBuild(pullKey)) {
+			warning = `The image pull of this deployment is running on ${where} but its pid file was not found (not written yet, or the launcher is missing there), so it could not be signalled. The local connection to it is being dropped; the pull may still be running there.`;
+		} else if (result === "FAILED") {
+			warning = `The image pull on ${where} did not stop after SIGKILL; it may still be running.`;
+		} else if (result === "UNVERIFIED") {
+			warning = `${Where} has no /proc, so the image pull could not be identified safely and was not signalled; it may still be running.`;
+		}
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		result = "UNREACHABLE";
+		warning = `Could not reach ${where} to stop the image pull (${reason}). The deployment is cancelled here, but the pull may keep running there until it ends.`;
+	}
+	return { result, warning };
+};
+
+/**
  * Signals the build of a deployment on its build server (see
  * `remote-build-cancel.ts`). Never throws: a build server that cannot be
  * reached comes back as `UNREACHABLE` with a warning.
@@ -745,8 +867,14 @@ export const stopBuildOnBuildServer = async (
 export const cancelBuildServerDeployment = async (
 	target: CancellableDeployment,
 ): Promise<CancelOutcome> => {
-	const { deploymentId, logPath, logServerId, buildServerId, releaseHost } =
-		target;
+	const {
+		deploymentId,
+		logPath,
+		logServerId,
+		buildServerId,
+		releaseHost,
+		servingHostPull,
+	} = target;
 
 	// Claim it first and atomically: only a deployment that is still running
 	// can be cancelled, and from here on every deploy step sees the flag.
@@ -767,7 +895,9 @@ export const cancelBuildServerDeployment = async (
 		logPath,
 		buildServerId
 			? "⛔ Deployment cancelled by user. Stopping the build on the build server..."
-			: "⛔ Deployment cancelled by user. Stopping the rolling replace on the serving host...",
+			: servingHostPull
+				? "⛔ Deployment cancelled by user. Stopping the image pull on the serving host..."
+				: "⛔ Deployment cancelled by user. Stopping the rolling replace on the serving host...",
 	);
 
 	let result: RemoteBuildKillResult | "UNREACHABLE" = "NONE";
@@ -777,6 +907,21 @@ export const cancelBuildServerDeployment = async (
 			buildServerId,
 			deploymentId,
 		));
+	}
+
+	// A prebuilt image is pulled on the serving host under this deployment's own
+	// pid file: signal that pull only. Read once, after the claim above: a pull
+	// that registers later checks the row before it starts (see
+	// `runServingHostScript`) and stops itself.
+	let pullStopped = false;
+	if (
+		servingHostPull &&
+		hasRunningRemoteBuild(getServingHostPullKey(deploymentId))
+	) {
+		const pull = await stopPullOnServingHost(servingHostPull, deploymentId);
+		result = pull.result;
+		warning = pull.warning;
+		pullStopped = pull.result === "KILLED";
 	}
 
 	// The images are built and this process is waiting on the release script
@@ -804,6 +949,9 @@ export const cancelBuildServerDeployment = async (
 	if (releaseHost) {
 		abortRemoteBuild(getReleaseCancelKey(deploymentId), "cancelled by user");
 	}
+	if (servingHostPull) {
+		abortRemoteBuild(getServingHostPullKey(deploymentId), "cancelled by user");
+	}
 
 	if (warning) {
 		console.warn(`Cancelling deployment ${deploymentId}: ${warning}`);
@@ -819,11 +967,15 @@ export const cancelBuildServerDeployment = async (
 			logPath,
 			releaseStopped
 				? "✅ The release step was stopped on the serving host. A rolling replace removes the replica it had not promoted; services it had already updated stay on the new release; a step it had started is let finish."
-				: result === "KILLED"
-					? "✅ Build stopped on the build server."
-					: buildServerId
-						? "ℹ️ No build was running on the build server (it had not started, or had just finished). Nothing more will be built or deployed."
-						: "ℹ️ No release step was running (it had not started, or had just finished). A step already in progress (fetching the source, applying patches) is let finish; the deployment then stops, and nothing more will be deployed.",
+				: pullStopped
+					? "✅ Image pull stopped on the serving host. Nothing more will be deployed; the service keeps running its current release."
+					: result === "KILLED"
+						? "✅ Build stopped on the build server."
+						: buildServerId
+							? "ℹ️ No build was running on the build server (it had not started, or had just finished). Nothing more will be built or deployed."
+							: servingHostPull
+								? "ℹ️ No image pull was running on the serving host (it had not started, or had just finished). Nothing more will be deployed; a step already in progress is let finish."
+								: "ℹ️ No release step was running (it had not started, or had just finished). A step already in progress (fetching the source, applying patches) is let finish; the deployment then stops, and nothing more will be deployed.",
 		);
 	}
 	return {
@@ -904,6 +1056,29 @@ const cancelRollingReleases = async (
 };
 
 /**
+ * True when the application's prebuilt image is pulled on its serving host while
+ * it has a build server (T-25543): the case whose deployment rows record no build
+ * server, yet whose pull a cancel must stop (callers only ask for a deployment
+ * whose pull is running in this process). Every other application (source
+ * built, a rollback image pushed, no build server) is left to the paths it had.
+ * An enforced build policy that names a build server records it on the row, so
+ * such a row never reaches this check.
+ */
+const pullsOnServingHost = async (applicationId: string): Promise<boolean> => {
+	const app = await db.query.applications.findFirst({
+		where: eq(applications.applicationId, applicationId),
+		columns: {
+			buildServerId: true,
+			serverId: true,
+			sourceType: true,
+			rollbackActive: true,
+			rollbackRegistryId: true,
+		},
+	});
+	return !!app?.buildServerId && deploysOnServingHost(app);
+};
+
+/**
  * What `application.killBuild` / `compose.killBuild` need: cancel every running
  * build-server deployment of the service. `usesBuildServer` is true when the
  * service builds on a build server, in which case the caller must not run the
@@ -945,7 +1120,12 @@ export const cancelBuildServerDeploymentsForService = async (
 				eq(deployments.status, "running"),
 				notWaitingForGithubRun,
 			),
-			columns: { deploymentId: true, logPath: true, buildServerId: true },
+			columns: {
+				deploymentId: true,
+				logPath: true,
+				buildServerId: true,
+				serverId: true,
+			},
 		});
 		const onBuildServer = running.filter((row) => !!row.buildServerId);
 		for (const row of onBuildServer) {
@@ -962,8 +1142,36 @@ export const cancelBuildServerDeploymentsForService = async (
 				if (outcome.warning) warnings.push(outcome.warning);
 			}
 		}
+		// A prebuilt image pulled on the serving host records no build server on its
+		// row: its pull is stopped there, by deployment (see `runServingHostScript`).
+		// Only a deployment whose pull is running in this process: any other
+		// deployment of the service keeps the paths it had.
+		const pulling = running.filter(
+			(row) =>
+				!row.buildServerId &&
+				hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId)),
+		);
+		const onServingHost =
+			pulling.length > 0 && (await pullsOnServingHost(service.applicationId))
+				? pulling
+				: [];
+		for (const row of onServingHost) {
+			const outcome = await cancelBuildServerDeployment({
+				deploymentId: row.deploymentId,
+				logPath: row.logPath,
+				// The log was created on the host that serves the application.
+				logServerId: row.serverId ?? null,
+				buildServerId: null,
+				servingHostPull: { serverId: row.serverId ?? null },
+			});
+			if (outcome.status === "cancelled") {
+				cancelled++;
+				deploymentIds.push(row.deploymentId);
+				if (outcome.warning) warnings.push(outcome.warning);
+			}
+		}
 		return {
-			usesBuildServer: onBuildServer.length > 0,
+			usesBuildServer: onBuildServer.length > 0 || onServingHost.length > 0,
 			cancelled,
 			stopped: cancelled,
 			warnings,
@@ -1157,8 +1365,10 @@ export const cancelBuildServerDeploymentById = async (
 			deploymentId: true,
 			logPath: true,
 			buildServerId: true,
+			serverId: true,
 			applicationId: true,
 			composeId: true,
+			previewDeploymentId: true,
 			externalBuildOnly: true,
 			deployQueuedAt: true,
 			status: true,
@@ -1218,6 +1428,24 @@ export const cancelBuildServerDeploymentById = async (
 			logPath: row.logPath,
 			logServerId: row.buildServerId,
 			buildServerId: row.buildServerId,
+		});
+	}
+	// A prebuilt image of an application with a build server records no build
+	// server on its row: its pull runs on the serving host (a preview is not that),
+	// and only a pull that is running in this process is stopped here.
+	if (
+		row.applicationId &&
+		!row.buildServerId &&
+		!row.previewDeploymentId &&
+		hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId)) &&
+		(await pullsOnServingHost(row.applicationId))
+	) {
+		return cancelBuildServerDeployment({
+			deploymentId: row.deploymentId,
+			logPath: row.logPath,
+			logServerId: row.serverId ?? null,
+			buildServerId: null,
+			servingHostPull: { serverId: row.serverId ?? null },
 		});
 	}
 	if (row.composeId) {

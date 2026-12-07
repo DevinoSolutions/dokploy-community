@@ -167,7 +167,8 @@ export const ShowDeployments = ({
 				? composeService?.buildOrigin
 				: null;
 	// Built in GitHub Actions: the workflow starts every deployment and drives the rollbacks, and Dokploy builds
-	// nothing, so the webhook URL, Kill Build and the rollback settings have no use here (T-12502).
+	// nothing, so the webhook URL and the rollback settings have no use here (T-12502). Kill Build does: it stops
+	// the pull of the image on the serving host, which can hang (T-25543).
 	const isGithubActionsService = serviceBuildOrigin === "github-actions";
 	// For a service, wait for its origin before showing the webhook box, so it does not flash up and vanish.
 	const serviceOriginKnown =
@@ -288,8 +289,10 @@ export const ShowDeployments = ({
 					{(type === "application" || type === "compose") && (
 						<ClearDeployments id={id} type={type} />
 					)}
-					{(type === "application" || type === "compose") &&
-						!isGithubActionsService && <KillBuild id={id} type={type} />}
+					{(type === "application" ||
+						(type === "compose" && !isGithubActionsService)) && (
+						<KillBuild id={id} type={type} />
+					)}
 					{(type === "application" || type === "compose") && (
 						<CancelQueues id={id} type={type} />
 					)}

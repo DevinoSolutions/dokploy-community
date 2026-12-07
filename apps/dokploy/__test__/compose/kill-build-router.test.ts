@@ -231,6 +231,62 @@ describe("application.killBuild", () => {
 
 		expect(mocks.killDockerBuild).not.toHaveBeenCalled();
 	});
+
+	// T-25543: a prebuilt image of an application with a build server pulls on the
+	// serving host. Its pull is stopped by deployment (a pid file), so the host-wide
+	// pkill, which could hit another service's build, stays off and each cancelled
+	// deployment gets its own cancel record.
+	it("a prebuilt image pulled on the serving host is stopped by deployment, never by pkill, and audited per deployment", async () => {
+		mocks.findApplicationById.mockResolvedValue(
+			application({ buildServerId: "build-1" }),
+		);
+		mocks.cancelBuildServerDeploymentsForService.mockResolvedValue({
+			deploymentIds: ["dep-1"],
+			usesBuildServer: true,
+			cancelled: 1,
+			stopped: 1,
+			warnings: [],
+		});
+
+		await applicationCaller.killBuild({ applicationId: "a1" });
+
+		expect(mocks.cancelBuildServerDeploymentsForService).toHaveBeenCalledWith({
+			type: "application",
+			applicationId: "a1",
+		});
+		expect(mocks.killDockerBuild).not.toHaveBeenCalled();
+		expect(mocks.execAsync).not.toHaveBeenCalled();
+		expect(mocks.execAsyncRemote).not.toHaveBeenCalled();
+		expect(mocks.auditCancel).toHaveBeenCalledTimes(1);
+		expect(mocks.auditCancel).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				action: "kill_build",
+				applicationId: "a1",
+				deploymentId: "dep-1",
+			}),
+		);
+	});
+
+	it("with nothing running, an application that has a build server is a no-op", async () => {
+		mocks.findApplicationById.mockResolvedValue(
+			application({ buildServerId: "build-1" }),
+		);
+
+		await expect(
+			applicationCaller.killBuild({ applicationId: "a1" }),
+		).resolves.toBeUndefined();
+
+		expect(mocks.killDockerBuild).not.toHaveBeenCalled();
+		expect(mocks.auditCancel).toHaveBeenCalledTimes(1);
+		expect(mocks.auditCancel).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				action: "kill_build",
+				deploymentId: undefined,
+			}),
+		);
+	});
 });
 
 describe("deployment.killProcess", () => {

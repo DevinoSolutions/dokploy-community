@@ -106,6 +106,7 @@ vi.mock("@dokploy/server/utils/providers/git", async () => {
 vi.mock("@dokploy/server/utils/process/execAsync", () => ({
 	execAsync: vi.fn(),
 	execAsyncRemote: vi.fn(),
+	execAsyncCancelable: vi.fn(),
 	ExecError: class ExecError extends Error {},
 }));
 
@@ -235,6 +236,10 @@ const primeMocks = (app = createMockApplication()) => {
 		stdout: "",
 		stderr: "",
 	} as any);
+	vi.mocked(execProcess.execAsyncCancelable).mockResolvedValue({
+		stdout: "",
+		stderr: "",
+	} as any);
 	vi.mocked(builders.getBuildCommand).mockResolvedValue("echo build");
 	vi.mocked(builders.mechanizeDockerContainer).mockResolvedValue(
 		undefined as any,
@@ -325,8 +330,14 @@ describe.each([
 			expect(remoteHosts()).toEqual([]);
 			expect(dockerHosts()).not.toContain(BUILD);
 			expect(buildHosts()).toEqual([null]);
-			expect(execProcess.execAsync).toHaveBeenCalledWith(
+			// The pull runs on this host under this deployment's own pid file, so
+			// Kill build can stop exactly it (T-25543).
+			expect(execProcess.execAsync).not.toHaveBeenCalled();
+			expect(execProcess.execAsyncCancelable).toHaveBeenCalledTimes(1);
+			expect(execProcess.execAsyncCancelable).toHaveBeenCalledWith(
 				expect.stringContaining("/tmp/test-deployment.log"),
+				expect.objectContaining({ deploymentId: "deployment-id.pull" }),
+				expect.anything(),
 			);
 			// createDeployment would otherwise fall back to application.buildServerId.
 			expect(deploymentOptions()).toMatchObject({ logOnServingHost: true });
@@ -343,6 +354,18 @@ describe.each([
 
 			expect(new Set(remoteHosts())).toEqual(new Set([APP_SERVER]));
 			expect(execProcess.execAsync).not.toHaveBeenCalled();
+			expect(execProcess.execAsyncCancelable).not.toHaveBeenCalled();
+			// The deploy script is sent cancelable: Kill build stops this pull by pid file (T-25543).
+			expect(execProcess.execAsyncRemote).toHaveBeenCalledWith(
+				APP_SERVER,
+				expect.stringContaining("/tmp/test-deployment.log"),
+				undefined,
+				expect.objectContaining({
+					cancelable: expect.objectContaining({
+						deploymentId: "deployment-id.pull",
+					}),
+				}),
+			);
 			expect(buildHosts()).toEqual([APP_SERVER]);
 			expect(deploymentOptions()).toMatchObject({ logOnServingHost: true });
 			if (name === "deployApplication") {
@@ -380,6 +403,8 @@ describe.each([
 			expect(deploymentOptions()?.logOnServingHost).toBeFalsy();
 			expect(new Set(remoteHosts())).toEqual(new Set(["policy-build"]));
 			expect(buildHosts()).toEqual(["policy-build"]);
+			// It really runs on the build server: not the serving-host pull path.
+			expect(execProcess.execAsyncCancelable).not.toHaveBeenCalled();
 		});
 
 		it("keeps using the build server while the rollback registry push is active", async () => {
