@@ -48,8 +48,19 @@ export const KillBuild = ({ id, type }: Props) => {
 								applicationId: id || "",
 								composeId: id || "",
 							})
-								.then(() => {
-									toast.success("Build killed successfully");
+								.then((result) => {
+									// A stop by command name (`hostWide`) cannot say what it ended;
+									// otherwise a count of 0 means no deployment was running.
+									if (!result?.hostWide && result?.cancelled === 0) {
+										toast.info("Nothing was running to stop");
+									} else {
+										toast.success("Build killed successfully");
+									}
+									// What could not be checked (no setsid, no pid file, host
+									// unreachable): the stop may not have taken effect.
+									for (const warning of result?.warnings ?? []) {
+										toast.warning(warning);
+									}
 								})
 								.catch((err) => {
 									toast.error(err.message);

@@ -1580,7 +1580,8 @@ export const applicationRouter = createTRPCRouter({
 			// Not for an application with a build server, even a prebuilt image that
 			// deploys on the serving host: this pkill matches "docker build" only, so
 			// it cannot stop that pull but could interrupt another app's build here.
-			if (!remote.usesBuildServer && !application.buildServerId) {
+			const hostWide = !remote.usesBuildServer && !application.buildServerId;
+			if (hostWide) {
 				await killDockerBuild("application", application.serverId);
 			}
 			// One entry per deployment it stopped, so each cancelled deployment can
@@ -1603,6 +1604,14 @@ export const applicationRouter = createTRPCRouter({
 				resourceId: application.applicationId,
 				resourceName: application.appName,
 			});
+			// What the button tells the user: how many deployments were stopped by
+			// id, and what could not be checked. `hostWide` marks the generic stop
+			// by command name, which cannot say how many processes it ended.
+			return {
+				cancelled: remote.cancelled,
+				warnings: remote.warnings,
+				hostWide,
+			};
 		}),
 	readTraefikConfig: protectedProcedure
 		.input(apiFindOneApplication)

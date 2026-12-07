@@ -6,6 +6,7 @@ import { findRegistryByIdWithCredentials } from "@dokploy/server/services/regist
 import { quote } from "shell-quote";
 import { getECRAuthToken } from "../aws/ecr";
 import type { ApplicationNested } from "../builders";
+import { shSingleQuote } from "../builders/remote-build-cancel";
 import { registryUrlMatchesImage } from "../docker/registry-auth-clear";
 import {
 	dockerWithConfig,
@@ -41,6 +42,7 @@ echo ${quote([`Pulling ${dockerImage}`])};
 		// Set only for the GitHub Deployments login: its dir holds a GitHub token
 		// and is deleted as soon as the pull has ended (it has no other use).
 		let removeConfigDir = "";
+		let removal: string | null = null;
 
 		// The registry whose login the pull uses, in the order getAuthConfig gives the
 		// swarm pull: the attached registry, then the application's own username and
@@ -109,17 +111,36 @@ echo ${quote([`Pulling ${dockerImage}`])};
 				dockerImage,
 				serverId,
 			);
-			const removal = getGhcrConfigDirRemovalCommandForPath(configDir);
+			removal = getGhcrConfigDirRemovalCommandForPath(configDir);
 			if (removal) removeConfigDir = `${removal};`;
 		}
 
+		// The dir holds a GitHub token. A cancel ends the pull by signalling its whole
+		// session, so the removal below never runs after one: a trap removes the dir on
+		// every way out (exit, hangup, interrupt, terminate; the signal handlers exit
+		// so the script does not carry on, and that exit runs the EXIT trap). Once the
+		// pull is over the dir is removed in line, as before, and the traps are cleared
+		// so they neither run the removal twice nor reach the rest of the script.
+		const guard = removal
+			? [
+					`trap ${shSingleQuote(removal)} EXIT`,
+					"trap 'exit 129' HUP",
+					"trap 'exit 130' INT",
+					"trap 'exit 143' TERM",
+				].join("\n")
+			: "";
+		const release = removal ? "trap - EXIT HUP INT TERM;" : "";
+
 		command += `
+${guard}
 ${dockerWithConfig(configDir)} pull ${quote([dockerImage])} 2>&1 || {
   echo "❌ Pulling image failed";
   ${removeConfigDir}
+  ${release}
   exit 1;
 }
 ${removeConfigDir}
+${release}
 
 echo "✅ Pulling image completed.";
 `;

@@ -6,7 +6,6 @@ import {
 	endQueuedLiveBuild,
 	notWaitingForGithubRun,
 } from "@dokploy/server/services/live-build-claim";
-import { deploysOnServingHost } from "@dokploy/server/services/deploy-host";
 import { getWebServerSettings } from "@dokploy/server/services/web-server-settings";
 import { resolveComposeRolling } from "@dokploy/server/utils/builders/compose-rolling";
 import {
@@ -1056,29 +1055,6 @@ const cancelRollingReleases = async (
 };
 
 /**
- * True when the application's prebuilt image is pulled on its serving host while
- * it has a build server (T-25543): the case whose deployment rows record no build
- * server, yet whose pull a cancel must stop (callers only ask for a deployment
- * whose pull is running in this process). Every other application (source
- * built, a rollback image pushed, no build server) is left to the paths it had.
- * An enforced build policy that names a build server records it on the row, so
- * such a row never reaches this check.
- */
-const pullsOnServingHost = async (applicationId: string): Promise<boolean> => {
-	const app = await db.query.applications.findFirst({
-		where: eq(applications.applicationId, applicationId),
-		columns: {
-			buildServerId: true,
-			serverId: true,
-			sourceType: true,
-			rollbackActive: true,
-			rollbackRegistryId: true,
-		},
-	});
-	return !!app?.buildServerId && deploysOnServingHost(app);
-};
-
-/**
  * What `application.killBuild` / `compose.killBuild` need: cancel every running
  * build-server deployment of the service. `usesBuildServer` is true when the
  * service builds on a build server, in which case the caller must not run the
@@ -1144,17 +1120,15 @@ export const cancelBuildServerDeploymentsForService = async (
 		}
 		// A prebuilt image pulled on the serving host records no build server on its
 		// row: its pull is stopped there, by deployment (see `runServingHostScript`).
-		// Only a deployment whose pull is running in this process: any other
-		// deployment of the service keeps the paths it had.
-		const pulling = running.filter(
+		// Only a deployment whose pull is running in this process: the pull key is
+		// registered by that path alone, so it proves what the application's own row
+		// would say, and a change of that row mid-deploy cannot hide a running pull.
+		// Any other deployment of the service keeps the paths it had.
+		const onServingHost = running.filter(
 			(row) =>
 				!row.buildServerId &&
 				hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId)),
 		);
-		const onServingHost =
-			pulling.length > 0 && (await pullsOnServingHost(service.applicationId))
-				? pulling
-				: [];
 		for (const row of onServingHost) {
 			const outcome = await cancelBuildServerDeployment({
 				deploymentId: row.deploymentId,
@@ -1432,13 +1406,13 @@ export const cancelBuildServerDeploymentById = async (
 	}
 	// A prebuilt image of an application with a build server records no build
 	// server on its row: its pull runs on the serving host (a preview is not that),
-	// and only a pull that is running in this process is stopped here.
+	// and only a pull that is running in this process is stopped here: its key is
+	// registered by that path alone, so no look at the application is needed.
 	if (
 		row.applicationId &&
 		!row.buildServerId &&
 		!row.previewDeploymentId &&
-		hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId)) &&
-		(await pullsOnServingHost(row.applicationId))
+		hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId))
 	) {
 		return cancelBuildServerDeployment({
 			deploymentId: row.deploymentId,

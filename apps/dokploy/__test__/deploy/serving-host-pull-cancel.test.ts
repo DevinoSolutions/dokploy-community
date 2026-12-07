@@ -301,10 +301,10 @@ describe("application.killBuild: a prebuilt image pulled on the serving host", (
 		mocks.deploymentsFindMany.mockResolvedValue([row("dep-1")]);
 		mocks.applicationsFindFirst.mockResolvedValue(application());
 		const unregister = registerRemoteBuild("dep-1.pull", vi.fn());
-		// The pull ends (and unregisters) between the service lookup and the signal.
-		mocks.applicationsFindFirst.mockImplementation(async () => {
+		// The pull ends (and unregisters) between the claim and the signal.
+		mocks.returning.mockImplementationOnce(async () => {
 			unregister();
-			return application();
+			return [{ deploymentId: "dep-1" }];
 		});
 
 		const result = await cancelBuildServerDeploymentsForService({
@@ -381,28 +381,39 @@ describe("application.killBuild: a prebuilt image pulled on the serving host", (
 		expect(mocks.updateSets.some((set) => set.errorMessage)).toBe(true);
 	});
 
-	it("never signals another service's pull on the same serving host", async () => {
-		mocks.deploymentsFindMany.mockResolvedValue([row("dep-A")]);
-		mocks.applicationsFindFirst.mockResolvedValue(application());
+	it("signals only the deployment whose pull this process runs: not another candidate row, not another service's pull", async () => {
+		// Two running rows come back for the service. Only dep-A's pull is
+		// registered here (dep-B's deployment is not pulling in this process).
+		// dep-C belongs to another service on the same serving host.
+		mocks.deploymentsFindMany.mockResolvedValue([row("dep-A"), row("dep-B")]);
 		const abortA = vi.fn();
 		const abortB = vi.fn();
+		const abortC = vi.fn();
 		const unregisterA = registerRemoteBuild("dep-A.pull", abortA);
-		const unregisterB = registerRemoteBuild("dep-B.pull", abortB);
+		// dep-B has a build (not a pull) registered under its own key: not its pull.
+		const unregisterB = registerRemoteBuild("dep-B", abortB);
+		const unregisterC = registerRemoteBuild("dep-C.pull", abortC);
 
-		await cancelBuildServerDeploymentsForService({
+		const result = await cancelBuildServerDeploymentsForService({
 			type: "application",
 			applicationId: "app-A",
 		});
 		unregisterA();
 		unregisterB();
+		unregisterC();
 
 		const kills = killCommandsOn("serving-1");
 		expect(kills).toHaveLength(1);
 		expect(kills[0]).toContain("dep-A_pull.pid");
 		expect(kills[0]).toContain("id='dep-A.pull'");
 		expect(kills[0]).not.toContain("dep-B");
+		expect(kills[0]).not.toContain("dep-C");
+		expect(result.deploymentIds).toEqual(["dep-A"]);
+		// Only dep-A was claimed and released.
+		expect(mocks.updateSets).toHaveLength(1);
 		expect(abortA).toHaveBeenCalledTimes(1);
 		expect(abortB).not.toHaveBeenCalled();
+		expect(abortC).not.toHaveBeenCalled();
 	});
 
 	it("keeps a hostile deployment id inside quotes", async () => {
@@ -488,10 +499,17 @@ describe("application.killBuild: everything else keeps its behaviour", () => {
 		expect(mocks.applicationsFindFirst).not.toHaveBeenCalled();
 	});
 
-	it("an application that pushes a rollback image runs on the build server: its serving-host row is not treated as a pull", async () => {
+	it("a registered pull is stopped whatever the application's row says by now (a rollback registry switched on mid-deploy)", async () => {
+		// The key is registered by the serving-host pull path alone, so it is the
+		// proof: the application is not read again.
 		mocks.deploymentsFindMany.mockResolvedValue([row("dep-1")]);
 		mocks.applicationsFindFirst.mockResolvedValue(
-			application({ rollbackActive: true, rollbackRegistryId: "reg-1" }),
+			application({
+				rollbackActive: true,
+				rollbackRegistryId: "reg-1",
+				sourceType: "git",
+				buildServerId: null,
+			}),
 		);
 		const unregister = registerRemoteBuild("dep-1.pull", vi.fn());
 
@@ -501,41 +519,24 @@ describe("application.killBuild: everything else keeps its behaviour", () => {
 		});
 		unregister();
 
-		expect(result.cancelled).toBe(0);
-		expect(allKillCommands()).toHaveLength(0);
-		expect(mocks.updateSets).toHaveLength(0);
+		expect(result).toMatchObject({
+			usesBuildServer: true,
+			cancelled: 1,
+			deploymentIds: ["dep-1"],
+		});
+		expect(killCommandsOn("serving-1")).toHaveLength(1);
+		expect(mocks.applicationsFindFirst).not.toHaveBeenCalled();
 	});
 
-	it("a source-built application with a build server is untouched here", async () => {
+	it("a running deployment with no pull registered here keeps the generic host path (nothing cancelled)", async () => {
+		// A source-built deploy, an application without a build server, or a pull
+		// of another process: no `.pull` key, so none of it is claimed or signalled.
 		mocks.deploymentsFindMany.mockResolvedValue([row("dep-1")]);
-		mocks.applicationsFindFirst.mockResolvedValue(
-			application({ sourceType: "github" }),
-		);
-		const unregister = registerRemoteBuild("dep-1.pull", vi.fn());
 
 		const result = await cancelBuildServerDeploymentsForService({
 			type: "application",
 			applicationId: "a1",
 		});
-		unregister();
-
-		expect(result).toMatchObject({ usesBuildServer: false, cancelled: 0 });
-		expect(allKillCommands()).toHaveLength(0);
-		expect(mocks.updateSets).toHaveLength(0);
-	});
-
-	it("an application without a build server keeps the generic host path (nothing cancelled here)", async () => {
-		mocks.deploymentsFindMany.mockResolvedValue([row("dep-1")]);
-		mocks.applicationsFindFirst.mockResolvedValue(
-			application({ buildServerId: null }),
-		);
-		const unregister = registerRemoteBuild("dep-1.pull", vi.fn());
-
-		const result = await cancelBuildServerDeploymentsForService({
-			type: "application",
-			applicationId: "a1",
-		});
-		unregister();
 
 		expect(result).toEqual({
 			usesBuildServer: false,
@@ -546,6 +547,7 @@ describe("application.killBuild: everything else keeps its behaviour", () => {
 		});
 		expect(allKillCommands()).toHaveLength(0);
 		expect(mocks.updateSets).toHaveLength(0);
+		expect(mocks.applicationsFindFirst).not.toHaveBeenCalled();
 	});
 
 	it("a GitHub Actions service reads as a prebuilt image", async () => {
@@ -637,28 +639,19 @@ describe("deployment cancel by id (Kill process, the watchdog, the queue)", () =
 		expect(allKillCommands()).toHaveLength(0);
 	});
 
-	it("returns null for an application without a build server", async () => {
+	it("stops a registered pull whatever the application's row says by now, without reading it", async () => {
 		mocks.deploymentsFindFirst.mockResolvedValue(deploymentRow());
 		mocks.applicationsFindFirst.mockResolvedValue(
-			application({ buildServerId: null }),
+			application({ buildServerId: null, sourceType: "git" }),
 		);
 		const unregister = registerRemoteBuild("dep-1.pull", vi.fn());
 
-		expect(await cancelBuildServerDeploymentById("dep-1")).toBeNull();
+		const outcome = await cancelBuildServerDeploymentById("dep-1");
 		unregister();
-		expect(mocks.updateSets).toHaveLength(0);
-	});
 
-	it("returns null for a source-built application with a build server", async () => {
-		mocks.deploymentsFindFirst.mockResolvedValue(deploymentRow());
-		mocks.applicationsFindFirst.mockResolvedValue(
-			application({ sourceType: "git" }),
-		);
-		const unregister = registerRemoteBuild("dep-1.pull", vi.fn());
-
-		expect(await cancelBuildServerDeploymentById("dep-1")).toBeNull();
-		unregister();
-		expect(mocks.updateSets).toHaveLength(0);
+		expect(outcome).toMatchObject({ status: "cancelled", result: "KILLED" });
+		expect(killCommandsOn("serving-1")).toHaveLength(1);
+		expect(mocks.applicationsFindFirst).not.toHaveBeenCalled();
 	});
 
 	it("a row that records its build server is still cancelled there", async () => {
