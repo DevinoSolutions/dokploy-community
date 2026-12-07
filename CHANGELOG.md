@@ -2,6 +2,15 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
+### New in v0.31.4-community.4
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.3. An image-only rollback to v0.31.4-community.3 keeps working.
+
+**Fixed.**
+
+- Kill build now stops a hung image pull of a prebuilt-image application on its serving host. It signals only that deployment's own pull process. The button is shown for GitHub Actions application services that have a build server, and it now says when nothing was running to stop (#665, T-25543).
+- A cancelled or failed pull from GitHub's registry no longer leaves its temporary Docker config directory behind (#665).
+
 ### New in v0.31.4-community.3
 
 Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.2. An image-only rollback to v0.31.4-community.2 keeps working.
