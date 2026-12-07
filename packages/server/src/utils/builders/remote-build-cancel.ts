@@ -90,6 +90,31 @@ export const getReleaseCancelTarget = (
 };
 
 /**
+ * The pull of a prebuilt image on the serving host (T-25543) is cancelable the
+ * same way, with a pid file of its own on that host. Its key is the deployment id
+ * plus a suffix, so neither the build-server cancel (bare id) nor the release
+ * step's cancel (`.release`) can mistake it for theirs: the registry of running
+ * commands and the pid file's owner field both use this key.
+ */
+export const getServingHostPullKey = (deploymentId: string) =>
+	`${deploymentId}.pull`;
+
+/**
+ * `onRemoteHost` follows the path layout of the serving host: false when that
+ * is the Dokploy host itself (an application without a server).
+ */
+export const getServingHostPullCancelTarget = (
+	deploymentId: string,
+	onRemoteHost: boolean,
+): RemoteBuildCancelTarget => {
+	const key = getServingHostPullKey(deploymentId);
+	return {
+		pidFile: `${paths(onRemoteHost).LOGS_PATH}/.build-pids/${safeFileSegment(key)}.pid`,
+		deploymentId: key,
+	};
+};
+
+/**
  * Inner script, run by `setsid sh -c`. `$$` is the new session leader (and so
  * the group id); its field 22 in /proc/<pid>/stat is its start time, which is
  * what later proves that a pid is still the process that wrote the file and

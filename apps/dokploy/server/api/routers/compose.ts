@@ -827,7 +827,11 @@ export const composeRouter = createTRPCRouter({
 					composeId: input.composeId,
 				});
 				await auditKill(remote.deploymentIds);
-				return;
+				return {
+					cancelled: remote.cancelled,
+					warnings: remote.warnings,
+					hostWide: false,
+				};
 			}
 			// A rolling replace that is running on the serving host has a cancel
 			// launcher of its own: it is signalled by its pid file, so the shield
@@ -839,10 +843,16 @@ export const composeRouter = createTRPCRouter({
 				type: "compose",
 				composeId: input.composeId,
 			});
-			if (rolling.stopped === 0) {
+			const hostWide = rolling.stopped === 0;
+			if (hostWide) {
 				await killDockerBuild("compose", compose.serverId);
 			}
 			await auditKill(rolling.deploymentIds);
+			return {
+				cancelled: rolling.cancelled,
+				warnings: rolling.warnings,
+				hostWide,
+			};
 		}),
 
 	// `cache` reads the compose file on disk. `fetch` clones the source over the
