@@ -40,6 +40,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/utils/api";
+import { ResyncTokenInput } from "./resync-token-input";
 
 const providerLabels = {
 	hashicorp: "HashiCorp Vault / OpenBao",
@@ -1324,7 +1325,7 @@ export const HandleVaultProvider = ({ vaultProviderId }: Props) => {
 										<FormItem>
 											<FormLabel>Server Token</FormLabel>
 											<FormControl>
-												<Input type="password" {...field} />
+												<ResyncTokenInput {...field} />
 											</FormControl>
 											<FormDescription>
 												{field.value === "********"
