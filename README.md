@@ -2,7 +2,7 @@
 
 > **This is a community fork of [Dokploy](https://github.com/Dokploy/dokploy).** We are **not** affiliated with or competing against the Dokploy project. This fork exists to make new features available faster.
 
-Based on **Dokploy v0.31.4** | Fork version **v0.31.4-community.3**
+Based on **Dokploy v0.31.4** | Fork version **v0.31.4-community.4**
 
 Everything in upstream Dokploy **v0.31.4**, plus features that upstream does not have and fixes ported from open upstream PRs, each ported **1:1 with credit to its original author**. When a port merges upstream later, you lose nothing by switching back.
 
@@ -21,7 +21,7 @@ One command. Keeps every app, database, domain, and setting — the extra migrat
 
 ```bash
 docker service update \
-  --image ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.3 \
+  --image ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.4 \
   --with-registry-auth \
   dokploy
 ```
@@ -121,13 +121,11 @@ Only what upstream Dokploy does not ship. The **[changelog](https://github.com/D
 
 > Concurrent deployments and Docker network management started as fork features and now ship in official Dokploy, so this fork uses the official implementations.
 
-## What's new in v0.31.4-community.3
+## What's new in v0.31.4-community.4
 
-- Prebuilt-image applications now deploy and log on the server that runs them instead of the build server. The image pull signs in with the app's build registry when that registry matches the image, and the message for a refused deploy no longer depends on the build server.
-- Security: `dompurify` is updated to 3.5.1 (GHSA-hrxw-jjj6-2g2j).
-- Telemetry `serverStatus` is gated to the local host, and `user.getBackups` returns only the columns it needs.
-- Behaviour note: Kill build does not stop the image pull for these applications, the same as image applications without a build server.
-- No database migration, and an image-only rollback to v0.31.4-community.2 keeps working. Full notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)**.
+- Kill build now stops a hung image pull of a prebuilt-image application on its serving host. It signals only that deployment's own pull process, and it says when nothing was running to stop.
+- A cancelled or failed pull from GitHub's registry no longer leaves its temporary Docker config directory behind.
+- No database migration, and an image-only rollback to v0.31.4-community.3 keeps working. Full notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)**.
 
 Older notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)** and on **[GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases)**.
 
@@ -142,7 +140,7 @@ curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 Install a specific version:
 
 ```bash
-export DOKPLOY_VERSION=v0.31.4-community.3
+export DOKPLOY_VERSION=v0.31.4-community.4
 curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 ```
 
@@ -155,7 +153,7 @@ curl -sSL https://dokploy-community.devino.ca/install.sh | sh -s update
 ## Docker Image
 
 ```
-ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.3      # versioned (recommended)
+ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.4      # versioned (recommended)
 ghcr.io/devinosolutions/dokploy-community:latest                  # latest release
 ghcr.io/devinosolutions/dokploy-community:canary                  # latest build
 ```
@@ -198,7 +196,7 @@ Replays are stored by the servers you point it at. Roughly 10% session sampling 
 
 ## Versioning
 
-Tags follow `v<upstream-version>-community.<n>`: the upstream Dokploy release the fork is based on, then a counter that restarts at 1 for each new upstream version. For example, `v0.31.4-community.3` is the 3rd fork release on top of Dokploy v0.31.4.
+Tags follow `v<upstream-version>-community.<n>`: the upstream Dokploy release the fork is based on, then a counter that restarts at 1 for each new upstream version. For example, `v0.31.4-community.4` is the 4th fork release on top of Dokploy v0.31.4.
 
 ## Contributing
 
