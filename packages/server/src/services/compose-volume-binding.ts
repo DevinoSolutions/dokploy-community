@@ -105,9 +105,15 @@ const VAULT_REFERENCE = /\$\{\{vault\.[a-zA-Z0-9_-]+\.[^}]+\}\}/g;
 // The save-time check does not resolve vault references (that is a call to the
 // vault), so a value that holds one is not known. It is marked UNRESOLVED, not
 // unknown: a bind source or env_file that uses such a variable is refused even
-// with a literal default (`${VAR:-./x}`), because the real value can be any
-// path, and so is a variable that refers to it. Every other variable keeps its
-// value. The deploy-time check resolves the references first.
+// with a literal default (`${VAR:-./x}`) or an alternative (`${VAR:+x}`),
+// because the real value can be any path, and so is a variable that refers to
+// it. The other variables keep their value.
+//
+// This is an early filter only, not the gate. The real resolver substitutes
+// the secrets as raw text before the env is parsed, so a secret can define or
+// override other variables (a reference in key position, a secret with a
+// newline in it), which this masking cannot see. The deploy-time check on the
+// resolved env (assertComposeVolumesBound) remains the gate.
 const maskVaultReferences = (text: string | null | undefined) =>
 	text?.replace(VAULT_REFERENCE, UNRESOLVED_VARIABLE_VALUE) ?? text;
 
