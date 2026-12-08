@@ -1327,7 +1327,9 @@ export const HandleVaultProvider = ({ vaultProviderId }: Props) => {
 												<Input type="password" {...field} />
 											</FormControl>
 											<FormDescription>
-												The read-only token Resync shows once for this server.
+												{field.value === "********"
+													? "Unchanged: the saved token is kept, stored encrypted. Paste a new one to replace it."
+													: "The read-only token Resync shows once for this server. Dokploy checks it is a server token before saving, and stores it encrypted."}
 											</FormDescription>
 											<FormMessage />
 										</FormItem>

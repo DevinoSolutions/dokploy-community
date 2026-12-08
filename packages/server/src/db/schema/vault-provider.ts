@@ -106,7 +106,15 @@ export const resyncVaultConfigSchema = z.object({
 	url: z.string().url().default(RESYNC_DEFAULT_ENGINE_URL),
 	organizationId: resyncIdSchema("Organization ID", "o-"),
 	projectId: resyncIdSchema("Project ID", "p-"),
-	token: z.string().min(1),
+	// The fork stores this token encrypted ("enc:v1:..."): a value of that shape
+	// typed in is refused, so a copied ciphertext can never be fed back in to
+	// make this server decrypt it.
+	token: z
+		.string()
+		.min(1)
+		.refine((token) => !token.startsWith("enc:"), {
+			message: "Paste the server token Resync shows",
+		}),
 });
 
 export const vaultProviderConfigSchema = z.discriminatedUnion("providerType", [
@@ -149,6 +157,10 @@ export const vaultProvider = pgTable(
 		organizationId: text("organizationId")
 			.notNull()
 			.references(() => organization.id, { onDelete: "cascade" }),
+		// When the provider's credential stops working (ISO 8601), read from the
+		// provider on save and on every deploy that reads it; null when the
+		// provider cannot tell. Only providers with inspectCredential set it.
+		credentialExpiresAt: text("credentialExpiresAt"),
 		createdAt: text("createdAt")
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),

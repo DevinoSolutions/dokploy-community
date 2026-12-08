@@ -14,7 +14,7 @@ import { infisicalClient } from "./infisical";
 import { phaseClient } from "./phase";
 import { resyncClient } from "./resync";
 import { scalewayClient } from "./scaleway";
-import type { VaultClient } from "./types";
+import type { VaultClient, VaultCredentialInfo } from "./types";
 
 export { getVaultResolutionMessage, VaultResolutionError } from "./errors";
 
@@ -112,8 +112,13 @@ export const resolveVaultReferences = async (
 			}
 			const client = clients[provider.providerType];
 			let values: Record<string, string>;
+			let credential: VaultCredentialInfo | undefined;
 			try {
-				values = await client.getSecrets(provider.config, [...refs]);
+				values = await client.getSecrets(provider.config, [...refs], {
+					onCredential: (info) => {
+						credential = info;
+					},
+				});
 			} catch (error) {
 				// The provider's own message ("field X not found in secret Y") is
 				// what the deploy log shows, and what the deployment must show.
@@ -130,6 +135,16 @@ export const resolveVaultReferences = async (
 					);
 				}
 				resolved.set(refKey(providerName, ref), value);
+			}
+			if (credential) {
+				// The expiry the provider card shows, refreshed by every deploy.
+				const expiresAt = credential.expiresAt?.toISOString() ?? null;
+				if (expiresAt !== provider.credentialExpiresAt) {
+					await db
+						.update(vaultProvider)
+						.set({ credentialExpiresAt: expiresAt })
+						.where(eq(vaultProvider.vaultProviderId, provider.vaultProviderId));
+				}
 			}
 		}),
 	);

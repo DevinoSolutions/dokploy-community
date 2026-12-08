@@ -1674,6 +1674,13 @@
       "when": 1796703969198,
       "tag": "0240_resync_vault_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1796704029198,
+      "tag": "0241_vault_provider_credential_expiry",
+      "breakpoints": true
     }
   ]
 }

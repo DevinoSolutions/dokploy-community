@@ -21,6 +21,32 @@ Change the engine URL only for a self-hosted Resync. **Test connection** asks
 the engine about the token (`lookup-self` in the organization's namespace); it
 does not prove the token can read the environment, a deploy does.
 
+## What Dokploy accepts, and how it keeps the token
+
+- **Only a server token.** On save, on Test connection and at every deploy,
+  Dokploy calls `lookup-self` and refuses the token unless it holds exactly one
+  policy, `p-<project>-<env>-m` (a server of a whole environment) or
+  `p-<project>-<env>-m-<server>` (a server limited to one entry), for the
+  project configured here, in the organization's namespace, with no identity
+  policies and with an expiry. A member's token (`-r`, `-rw`), an operator's
+  token (`root`, `default`), a token of another project or organization, or one
+  that never expires is refused with a message that names Resync and never the
+  token. Shape from control: `reconcile.MachinePolicyName`.
+- **One environment per provider.** A reference to another environment than the
+  token's is refused before any read; add one provider per environment.
+- **Encrypted at rest.** The token is stored encrypted in
+  `vault_provider.config` (`enc:v1:...`, AES-256-GCM with the key behind
+  `encryptedText`: `ENCRYPTION_KEY`, else `BETTER_AUTH_SECRET`). Only the
+  Resync client decrypts it, right before a request. The browser only ever gets
+  `********`; leaving that in the form keeps the saved token. A value that
+  starts with `enc:` is refused as input, so a copied ciphertext cannot be fed
+  back to make Dokploy decrypt it. A database dump alone no longer holds a
+  usable token; a dump plus the key still does.
+- **Expiry on the provider card.** The token's `expire_time` is read on save
+  and at every deploy and stored as `vault_provider.credentialExpiresAt`
+  (migration 0241). The card shows "Token expires in N days", in the warning
+  colour under 7 days and red once expired. Only that date reaches the browser.
+
 ## Reference a secret
 
 ```
@@ -53,4 +79,7 @@ update the provider, then revoke the old one there.
 
 `apps/dokploy/__test__/env/vault-resync.test.ts`: the reference grammar and its
 refusals, the namespace and mount derivation, the request shape, the error
-texts and that no error carries the token.
+texts and that no error carries the token or its ciphertext; the server-token
+check (two accepted shapes, twenty refused ones); the token sealed on save,
+kept sealed through a masked update and decrypted only for the request; the
+expiry recorded on save and on deploy, and its label on the card.

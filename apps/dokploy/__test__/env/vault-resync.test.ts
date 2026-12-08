@@ -1,21 +1,59 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const findMany = vi.fn();
+const findFirst = vi.fn();
+const projectsFindMany = vi.fn();
+const inserted: Record<string, unknown>[] = [];
+const updates: Record<string, unknown>[] = [];
 
 vi.mock("@dokploy/server/db", () => ({
 	db: {
 		query: {
 			vaultProvider: {
 				findMany: (...args: unknown[]) => findMany(...args),
+				findFirst: (...args: unknown[]) => findFirst(...args),
+			},
+			projects: {
+				findMany: (...args: unknown[]) => projectsFindMany(...args),
 			},
 		},
+		insert: () => ({
+			values: (row: Record<string, unknown>) => {
+				inserted.push(row);
+				return {
+					returning: async () => [{ vaultProviderId: "vp-1", ...row }],
+				};
+			},
+		}),
+		update: () => ({
+			set: (row: Record<string, unknown>) => {
+				updates.push(row);
+				return {
+					where: () => ({
+						returning: async () => [{ vaultProviderId: "vp-1", ...row }],
+						// biome-ignore lint/suspicious/noThenProperty: drizzle's update builder is awaited directly (2026-12-08)
+						then: (resolve: (v: unknown) => unknown) => resolve(undefined),
+					}),
+				};
+			},
+		}),
 	},
 }));
 
 import { resyncVaultConfigSchema } from "@dokploy/server/db/schema";
-import { maskVaultProviderConfig } from "@dokploy/server/services/vault-provider";
+import { isEncrypted } from "@dokploy/server/lib/encryption";
+import {
+	createVaultProvider,
+	maskVaultProviderConfig,
+	sealVaultProviderConfig,
+	updateVaultProvider,
+} from "@dokploy/server/services/vault-provider";
 import { resolveVaultReferences } from "@dokploy/server/utils/vault";
-import { resyncClient } from "@dokploy/server/utils/vault/resync";
+import { describeCredentialExpiry } from "@dokploy/server/utils/vault/credential-expiry";
+import {
+	checkResyncServerToken,
+	resyncClient,
+} from "@dokploy/server/utils/vault/resync";
 import {
 	normalizeResyncId,
 	parseResyncReference,
@@ -33,7 +71,12 @@ const jsonResponse = (body: unknown, ok = true, status = 200) =>
 
 beforeEach(() => {
 	findMany.mockReset();
+	findFirst.mockReset();
+	projectsFindMany.mockReset();
+	projectsFindMany.mockResolvedValue([]);
 	mockFetch.mockReset();
+	inserted.length = 0;
+	updates.length = 0;
 });
 
 const TOKEN = "s.resync-server-token-do-not-print";
@@ -46,6 +89,43 @@ const config = {
 	token: TOKEN,
 };
 
+// The config as the fork stores it: the token sealed (services/vault-provider.ts).
+const seal = (c: typeof config) => sealVaultProviderConfig(c) as typeof config;
+
+const SERVER_POLICY = "p-p4n6t0c2z8r5-prod-m";
+const EXPIRES = "2026-12-31T12:00:00Z";
+
+// What OpenBao answers to lookup-self for a token control minted from m-<server>.
+const lookupSelf = (data: Record<string, unknown> = {}) => ({
+	data: {
+		policies: [SERVER_POLICY],
+		namespace_path: "o-k3v9w2m8q1x7/",
+		expire_time: EXPIRES,
+		...data,
+	},
+});
+
+// A fake engine: lookup-self answers `self`, a KV read answers its entry from
+// `reads` (a number is an error status, a missing entry is 404).
+const engine = (
+	reads: Record<string, Record<string, string> | number> = {},
+	self: unknown = lookupSelf(),
+) =>
+	mockFetch.mockImplementation(async (url: string) => {
+		if (url.endsWith("/v1/auth/token/lookup-self")) {
+			return jsonResponse(self);
+		}
+		const read = reads[url.split("/data/")[1] ?? ""];
+		if (typeof read === "number") {
+			return jsonResponse({ errors: [] }, false, read);
+		}
+		if (!read) {
+			return jsonResponse({ errors: [] }, false, 404);
+		}
+		return jsonResponse({ data: { data: read } });
+	});
+
+const requestedUrls = () => mockFetch.mock.calls.map(([url]) => url as string);
 const requestedUrl = (call = 0) => mockFetch.mock.calls[call]?.[0] as string;
 const requestedHeaders = (call = 0) =>
 	(mockFetch.mock.calls[call]?.[1] as RequestInit).headers as Record<
@@ -141,29 +221,37 @@ describe("resync config", () => {
 });
 
 describe("resync client", () => {
-	it("reads from the organization namespace and the project mount", async () => {
-		mockFetch.mockResolvedValue(
-			jsonResponse({ data: { data: { DATABASE_URL: "postgres://x" } } }),
-		);
+	it("checks the token, then reads from the organization namespace and the project mount", async () => {
+		engine({ "prod/app": { DATABASE_URL: "postgres://x" } });
 
 		const result = await resyncClient.getSecrets(config, ["prod:DATABASE_URL"]);
 
 		expect(result).toEqual({ "prod:DATABASE_URL": "postgres://x" });
-		expect(requestedUrl()).toBe(
+		expect(requestedUrls()).toEqual([
+			"https://engine.resyncsecrets.com/v1/auth/token/lookup-self",
 			"https://engine.resyncsecrets.com/v1/p-p4n6t0c2z8r5/data/prod/app",
-		);
-		expect(requestedHeaders()).toEqual({
-			"X-Vault-Token": TOKEN,
-			"X-Vault-Namespace": "o-k3v9w2m8q1x7",
+		]);
+		for (const call of [0, 1]) {
+			expect(requestedHeaders(call)).toEqual({
+				"X-Vault-Token": TOKEN,
+				"X-Vault-Namespace": "o-k3v9w2m8q1x7",
+			});
+		}
+	});
+
+	it("reports the token's expiry to the caller of every read", async () => {
+		engine({ "prod/app": { A: "1" } });
+		const seen: (Date | null)[] = [];
+
+		await resyncClient.getSecrets(config, ["prod:A"], {
+			onCredential: (info) => seen.push(info.expiresAt),
 		});
+
+		expect(seen).toEqual([new Date(EXPIRES)]);
 	});
 
 	it("groups keys of one entry into one read and keys results by the reference written", async () => {
-		mockFetch.mockImplementation(async (url: string) =>
-			url.endsWith("/data/prod/app")
-				? jsonResponse({ data: { data: { A: "1", B: "2" } } })
-				: jsonResponse({ data: { data: { C: "3" } } }),
-		);
+		engine({ "prod/app": { A: "1", B: "2" }, "prod/worker": { C: "3" } });
 
 		const result = await resyncClient.getSecrets(config, [
 			"prod:A",
@@ -176,13 +264,14 @@ describe("resync client", () => {
 			"prod/app:B": "2",
 			"prod/worker:C": "3",
 		});
-		expect(mockFetch.mock.calls.map(([url]) => url).sort()).toEqual([
+		expect(requestedUrls().slice(1).sort()).toEqual([
 			"https://engine.resyncsecrets.com/v1/p-p4n6t0c2z8r5/data/prod/app",
 			"https://engine.resyncsecrets.com/v1/p-p4n6t0c2z8r5/data/prod/worker",
 		]);
 	});
 
 	it("refuses a mistyped reference before any request", async () => {
+		engine();
 		const error = await errorOf(
 			resyncClient.getSecrets(config, ["prod:GOOD", "Prod/app:KEY"]),
 		);
@@ -191,20 +280,38 @@ describe("resync client", () => {
 		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
-	it("names Resync and explains a read the token is not allowed", async () => {
-		mockFetch.mockResolvedValue(jsonResponse({ errors: [] }, false, 403));
+	it("refuses a reference to another environment than the token's, before any read", async () => {
+		engine({ "staging/app": { KEY: "x" } });
 
 		const error = await errorOf(
-			resyncClient.getSecrets(config, ["staging/api:KEY"]),
+			resyncClient.getSecrets(config, ["staging:KEY"]),
 		);
 
 		expect(error.message).toBe(
-			'Resync: failed to read secret at "staging/api" (status 403): the token cannot read it. A Resync server token reads only the environment (or the one entry) it was created for',
+			'Resync: the reference "staging:KEY" reads environment "staging", but this provider\'s server token reads only "prod". Use a provider whose token Resync created for "staging"',
+		);
+		expect(requestedUrls()).toEqual([
+			"https://engine.resyncsecrets.com/v1/auth/token/lookup-self",
+		]);
+	});
+
+	it("names Resync and explains a read the token is not allowed (an entry-limited token)", async () => {
+		engine(
+			{ "prod/api": 403 },
+			lookupSelf({ policies: ["p-p4n6t0c2z8r5-prod-m-dok1"] }),
+		);
+
+		const error = await errorOf(
+			resyncClient.getSecrets(config, ["prod/api:KEY"]),
+		);
+
+		expect(error.message).toBe(
+			'Resync: failed to read secret at "prod/api" (status 403): the token cannot read it. A Resync server token reads only the environment (or the one entry) it was created for',
 		);
 	});
 
 	it("names Resync when a key is missing", async () => {
-		mockFetch.mockResolvedValue(jsonResponse({ data: { data: { A: "1" } } }));
+		engine({ "prod/app": { A: "1" } });
 
 		await expect(
 			resyncClient.getSecrets(config, ["prod:MISSING"]),
@@ -212,7 +319,7 @@ describe("resync client", () => {
 	});
 
 	it("tests the connection with lookup-self in the organization namespace", async () => {
-		mockFetch.mockResolvedValue(jsonResponse({ data: {} }));
+		engine();
 
 		await resyncClient.testConnection(config);
 
@@ -257,18 +364,25 @@ describe("resync client", () => {
 			() => mockFetch.mockResolvedValue(jsonResponse({}, false, 404)),
 			() => mockFetch.mockResolvedValue(jsonResponse({}, false, 500)),
 			() => mockFetch.mockRejectedValue(new TypeError("fetch failed")),
-			() => mockFetch.mockResolvedValue(jsonResponse({ data: { data: {} } })),
+			() => engine({ "prod/app": 403 }),
+			() => engine({ "prod/app": {} }),
+			() => engine({}, lookupSelf({ policies: ["p-p4n6t0c2z8r5-prod-rw"] })),
+			() => engine({}, lookupSelf({ policies: ["root"] })),
+			() => engine({}, lookupSelf({ expire_time: null })),
+			() => engine({}, { not: "json-shaped" }),
 		];
 		for (const fail of failures) {
 			fail();
 			for (const call of [
 				() => resyncClient.getSecrets(config, ["prod:KEY"]),
 				() => resyncClient.testConnection(config),
+				() => resyncClient.getSecrets(seal(config), ["prod:KEY"]),
 			]) {
 				const error = await errorOf(call()).catch(() => null);
 				if (!error) continue;
 				expect(error.message).toMatch(/^Resync: /);
 				expect(error.message).not.toContain(TOKEN);
+				expect(error.message).not.toContain("enc:v1:");
 				expect(error.message).not.toContain("HashiCorp");
 			}
 		}
@@ -294,18 +408,18 @@ describe("resync client", () => {
 		expect(requestedHeaders()["X-Vault-Namespace"]).toBe("o-k3v9w2m8q1x7");
 	});
 
-	it("resolves env references end to end through a resync provider", async () => {
+	it("resolves env references end to end through a resync provider and records the expiry", async () => {
 		findMany.mockResolvedValue([
 			{
+				vaultProviderId: "vp-1",
 				name: "resync",
 				providerType: "resync",
-				config,
+				config: seal(config),
 				assignments: [{ projectId: "proj-1", environmentIds: [] }],
+				credentialExpiresAt: null,
 			},
 		]);
-		mockFetch.mockResolvedValue(
-			jsonResponse({ data: { data: { DATABASE_URL: "postgres://x" } } }),
-		);
+		engine({ "prod/app": { DATABASE_URL: "postgres://x" } });
 
 		const result = await resolveVaultReferences(
 			"DATABASE_URL=${{vault.resync.prod:DATABASE_URL}}",
@@ -313,5 +427,248 @@ describe("resync client", () => {
 		);
 
 		expect(result).toBe("DATABASE_URL=postgres://x");
+		expect(requestedHeaders(1)["X-Vault-Token"]).toBe(TOKEN);
+		expect(updates).toEqual([
+			{ credentialExpiresAt: new Date(EXPIRES).toISOString() },
+		]);
+	});
+
+	it("fails the deploy when the stored token is no longer a server token", async () => {
+		findMany.mockResolvedValue([
+			{
+				vaultProviderId: "vp-1",
+				name: "resync",
+				providerType: "resync",
+				config: seal(config),
+				assignments: [{ projectId: "proj-1", environmentIds: [] }],
+				credentialExpiresAt: null,
+			},
+		]);
+		engine(
+			{ "prod/app": { DATABASE_URL: "postgres://x" } },
+			lookupSelf({ policies: ["p-p4n6t0c2z8r5-prod-rw"] }),
+		);
+
+		await expect(
+			resolveVaultReferences("A=${{vault.resync.prod:DATABASE_URL}}", {
+				organizationId: "org-1",
+				projectId: "proj-1",
+			}),
+		).rejects.toThrow("Resync: this is not a Resync server token");
+		expect(requestedUrls()).toEqual([
+			"https://engine.resyncsecrets.com/v1/auth/token/lookup-self",
+		]);
+		expect(updates).toEqual([]);
+	});
+});
+
+describe("resync server token check", () => {
+	const check = (data: Record<string, unknown>) => () =>
+		checkResyncServerToken(config, lookupSelf(data));
+
+	it("accepts the token of a server of a whole environment", () => {
+		expect(check({})()).toEqual({
+			expiresAt: new Date(EXPIRES),
+			policy: SERVER_POLICY,
+			environment: "prod",
+		});
+	});
+
+	it("accepts the token of a server limited to one entry", () => {
+		expect(check({ policies: ["p-p4n6t0c2z8r5-staging-m-dok1"] })()).toEqual({
+			expiresAt: new Date(EXPIRES),
+			policy: "p-p4n6t0c2z8r5-staging-m-dok1",
+			environment: "staging",
+			server: "dok1",
+		});
+	});
+
+	it.each([
+		["a member's read token", { policies: ["p-p4n6t0c2z8r5-prod-r"] }],
+		["a member's read-write token", { policies: ["p-p4n6t0c2z8r5-prod-rw"] }],
+		[
+			"a member's token after a reopened delete",
+			{ policies: ["p-p4n6t0c2z8r5-prod-r-g1"] },
+		],
+		["an operator's root token", { policies: ["root"] }],
+		[
+			"a server token that also holds default",
+			{ policies: ["default", SERVER_POLICY] },
+		],
+		[
+			"a token of two servers",
+			{ policies: [SERVER_POLICY, "p-p4n6t0c2z8r5-staging-m"] },
+		],
+		["a token with no policy", { policies: [] }],
+		["another project's server token", { policies: ["p-x7d2q9m4c1v8-prod-m"] }],
+		["a policy name with a glob", { policies: ["p-p4n6t0c2z8r5-*-m"] }],
+		["an upper-case environment", { policies: ["p-p4n6t0c2z8r5-Prod-m"] }],
+		["a too-short server id", { policies: ["p-p4n6t0c2z8r5-prod-m-g1"] }],
+		[
+			"a policy with a trailing part",
+			{ policies: [`${SERVER_POLICY}-dok1-x`] },
+		],
+		[
+			"a server token that also has identity policies",
+			{ identity_policies: ["p-p4n6t0c2z8r5-prod-rw"] },
+		],
+		["a token of another organization", { namespace_path: "o-zzz999aaa111/" }],
+		["a token of the root namespace", { namespace_path: "" }],
+		["a token of a child namespace", { namespace_path: "o-k3v9w2m8q1x7/x/" }],
+		["an answer without a namespace", { namespace_path: undefined }],
+		["a token that never expires", { expire_time: null }],
+		["a token with a malformed expiry", { expire_time: "soon" }],
+		["a malformed policy list", { policies: "p-p4n6t0c2z8r5-prod-m" }],
+	])("refuses %s", (_name, data) => {
+		expect(check(data)).toThrow(
+			"Resync: this is not a Resync server token for project p-p4n6t0c2z8r5",
+		);
+	});
+
+	it("names what the token holds, and what a server token holds", () => {
+		expect(check({ policies: ["root"] })).toThrow(
+			'Resync: this is not a Resync server token for project p-p4n6t0c2z8r5: it holds the policy "root". Use the read-only token Resync shows when you connect a server; it holds exactly one policy, p-p4n6t0c2z8r5-<env>-m (or p-p4n6t0c2z8r5-<env>-m-<server> for one entry)',
+		);
+	});
+});
+
+describe("resync token at rest", () => {
+	it("seals the server token and nothing else", () => {
+		const sealed = seal(config);
+
+		expect(isEncrypted(sealed.token)).toBe(true);
+		expect(sealed.token).not.toContain(TOKEN);
+		expect({ ...sealed, token: TOKEN }).toEqual(config);
+		expect(seal(sealed)).toEqual(sealed);
+	});
+
+	it("leaves the other providers on upstream's plaintext", () => {
+		const hashicorp = {
+			providerType: "hashicorp" as const,
+			url: "https://vault.example.com",
+			token: "hvs.x",
+			mount: "secret",
+		};
+		expect(sealVaultProviderConfig(hashicorp)).toEqual(hashicorp);
+	});
+
+	it("masks the sealed token like a plain one", () => {
+		expect(maskVaultProviderConfig(seal(config))).toEqual({
+			...config,
+			token: "********",
+		});
+	});
+
+	it("refuses a sealed-looking token typed in, so the server never decrypts one for someone", () => {
+		const typed = seal(config);
+		expect(resyncVaultConfigSchema.safeParse(typed).success).toBe(false);
+	});
+
+	it("names Resync, not the token, when the stored token cannot be decrypted", async () => {
+		engine();
+		const error = await errorOf(
+			resyncClient.testConnection({
+				...config,
+				token: `enc:v1:${Buffer.alloc(48, 7).toString("base64")}`,
+			}),
+		);
+
+		expect(error.message).toBe(
+			"Resync: the stored server token cannot be decrypted (ENCRYPTION_KEY or BETTER_AUTH_SECRET changed since it was saved). Enter the token again.",
+		);
+		expect(mockFetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("saving a resync provider", () => {
+	const input = {
+		name: "resync",
+		config,
+		assignments: [] as { projectId: string; environmentIds: string[] }[],
+	};
+
+	it("checks the token, then stores it sealed with its expiry", async () => {
+		engine();
+
+		await createVaultProvider(input, "org-1");
+
+		expect(requestedUrls()).toEqual([
+			"https://engine.resyncsecrets.com/v1/auth/token/lookup-self",
+		]);
+		expect(inserted).toHaveLength(1);
+		const row = inserted[0] as {
+			config: typeof config;
+			credentialExpiresAt: string;
+		};
+		expect(isEncrypted(row.config.token)).toBe(true);
+		expect(JSON.stringify(row)).not.toContain(TOKEN);
+		expect(row.credentialExpiresAt).toBe(new Date(EXPIRES).toISOString());
+	});
+
+	it("refuses a member's token and stores nothing", async () => {
+		engine({}, lookupSelf({ policies: ["p-p4n6t0c2z8r5-prod-rw"] }));
+
+		const error = await errorOf(createVaultProvider(input, "org-1"));
+
+		expect(error.message).toContain(
+			'Resync: this is not a Resync server token for project p-p4n6t0c2z8r5: it holds the policy "p-p4n6t0c2z8r5-prod-rw"',
+		);
+		expect(error.message).not.toContain(TOKEN);
+		expect(inserted).toEqual([]);
+	});
+
+	it("keeps the saved token on an update that leaves it masked, and checks it again", async () => {
+		const sealed = seal(config);
+		findFirst.mockResolvedValue({
+			vaultProviderId: "vp-1",
+			organizationId: "org-1",
+			config: sealed,
+		});
+		engine();
+
+		await updateVaultProvider(
+			"vp-1",
+			"resync",
+			{ ...config, token: "********" },
+			[],
+		);
+
+		expect(requestedHeaders(0)["X-Vault-Token"]).toBe(TOKEN);
+		const row = updates[0] as {
+			config: typeof config;
+			credentialExpiresAt: string;
+		};
+		expect(row.config.token).toBe((sealed as typeof config).token);
+		expect(row.credentialExpiresAt).toBe(new Date(EXPIRES).toISOString());
+	});
+});
+
+describe("credential expiry on the provider card", () => {
+	const now = new Date("2026-12-08T12:00:00Z");
+
+	it.each([
+		[null, null],
+		["not a date", null],
+		[
+			"2027-01-07T12:00:00Z",
+			{ label: "Token expires in 30 days", level: "ok" },
+		],
+		["2026-12-15T12:00:00Z", { label: "Token expires in 7 days", level: "ok" }],
+		[
+			"2026-12-15T11:59:00Z",
+			{ label: "Token expires in 6 days", level: "warning" },
+		],
+		[
+			"2026-12-09T13:00:00Z",
+			{ label: "Token expires in 1 day", level: "warning" },
+		],
+		[
+			"2026-12-08T20:00:00Z",
+			{ label: "Token expires today", level: "warning" },
+		],
+		["2026-12-08T12:00:00Z", { label: "Token expired", level: "expired" }],
+		["2026-11-30T12:00:00Z", { label: "Token expired", level: "expired" }],
+	])("%s -> %j", (expiresAt, expected) => {
+		expect(describeCredentialExpiry(expiresAt, now)).toEqual(expected);
 	});
 });
