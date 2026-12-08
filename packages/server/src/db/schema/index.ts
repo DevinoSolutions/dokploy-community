@@ -61,5 +61,6 @@ export * from "./uptimely";
 export * from "./user";
 export * from "./utils";
 export * from "./vault-provider";
+export * from "./vault-redeploy";
 export * from "./volume-backups";
 export * from "./web-server-settings";

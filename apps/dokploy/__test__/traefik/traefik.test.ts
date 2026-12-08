@@ -35,6 +35,7 @@ const baseApp: ApplicationNested = {
 	endpointSpecSwarm: null,
 	appName: "",
 	autoDeploy: true,
+	vaultRedeployOnChange: false,
 	enableSubmodules: false,
 	previewRequireCollaboratorPermissions: false,
 	snapvisorProjectName: null,
