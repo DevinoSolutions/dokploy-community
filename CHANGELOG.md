@@ -2,6 +2,15 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
+### New in v0.31.4-community.5
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.4. An image-only rollback to v0.31.4-community.4 keeps working.
+
+**Fixed.**
+
+- A stack whose Environment uses a secret-manager (vault) reference could not be switched to a raw compose or deployed by the GitHub Actions workflow: saving the compose file was refused with "Compose volume check failed ... the env file it comes from cannot be read" for any variable in a host path, even a plain one such as `env_file: ${NAME:-.env.compose}`. Saving now treats only values that depend on the vault as unknown. A host path that depends on a vault value is still refused at save time, and the deploy-time check on the resolved values is unchanged as the gate (#667, T-26187).
+- The `${VAR:+alt}` and `${VAR+alt}` forms on a variable whose value cannot be resolved (a vault value, a reference to a later line, `${X:?}`) are now refused in host paths and volume names; before, they were accepted on the alternative text. A compose that uses one of those forms on such a variable in a bind source, env_file, build path or volume name is now refused at save and at deploy (#667).
+
 ### New in v0.31.4-community.4
 
 Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.3. An image-only rollback to v0.31.4-community.3 keeps working.
