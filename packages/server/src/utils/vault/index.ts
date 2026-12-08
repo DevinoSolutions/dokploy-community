@@ -12,6 +12,7 @@ import { VaultResolutionError } from "./errors";
 import { hashicorpClient } from "./hashicorp";
 import { infisicalClient } from "./infisical";
 import { phaseClient } from "./phase";
+import { resyncClient } from "./resync";
 import { scalewayClient } from "./scaleway";
 import type { VaultClient } from "./types";
 
@@ -28,6 +29,7 @@ const clients: Record<VaultProviderConfig["providerType"], VaultClient> = {
 	azure: azureClient as VaultClient,
 	scaleway: scalewayClient as VaultClient,
 	phase: phaseClient as VaultClient,
+	resync: resyncClient as VaultClient,
 };
 
 export const getVaultClient = (
