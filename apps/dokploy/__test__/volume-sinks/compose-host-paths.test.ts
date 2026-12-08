@@ -936,4 +936,88 @@ configs:
 			),
 		).resolves.toBeUndefined();
 	});
+
+	// T-26187: the save-time check does not resolve vault references (that is a
+	// network call), so a value that holds one is not known. Only the variables
+	// that carry one lose their value; the others are read as before.
+	describe("a vault reference in the Environment, on save", () => {
+		const save = (env: string, body: string) =>
+			assertComposeFileVolumesBound(
+				composeRow("", { env }) as never,
+				service(body),
+			);
+		const ENV_FILE = "    env_file: ${SOME_FILE:-.env.compose}";
+
+		it("accepts an env_file whose variable is a plain value", async () => {
+			await expect(
+				save(
+					"TOKEN=${{vault.openbao.app/token}}\nSOME_FILE=.env.prod",
+					ENV_FILE,
+				),
+			).resolves.toBeUndefined();
+		});
+
+		it("accepts an env_file whose variable is not set (its default is used)", async () => {
+			await expect(
+				save("TOKEN=${{vault.openbao.app/token}}", ENV_FILE),
+			).resolves.toBeUndefined();
+		});
+
+		it("still judges a plain value as before (inside Docker's volume storage is refused)", async () => {
+			await expect(
+				save(
+					`TOKEN=\${{vault.openbao.app/token}}\nSOME_DIR=${VICTIM}`,
+					'    volumes:\n      - "${SOME_DIR}:/data"',
+				),
+			).rejects.toThrow(/Docker's own volume storage/);
+		});
+
+		it("refuses a path whose variable is a vault reference", async () => {
+			await expect(
+				save("SOME_FILE=${{vault.openbao.app/file}}", ENV_FILE),
+			).rejects.toThrow(/SOME_FILE/);
+			await expect(
+				save(
+					"SECRET_DIR=${{vault.openbao.app/dir}}",
+					'    volumes:\n      - "${SECRET_DIR}/x:/data"',
+				),
+			).rejects.toThrow(/SECRET_DIR/);
+			await expect(
+				save(
+					"SECRET_DIR=${{vault.openbao.app/dir}}",
+					'    volumes:\n      - "${SECRET_DIR:-./data}:/data"',
+				),
+			).rejects.toThrow(/SECRET_DIR/);
+		});
+
+		it("refuses a path whose variable is a vault reference with text around it", async () => {
+			await expect(
+				save("SOME_FILE=env/${{vault.openbao.app/file}}.env", ENV_FILE),
+			).rejects.toThrow(/SOME_FILE/);
+		});
+
+		it("refuses a path whose variable refers to a vault-valued variable", async () => {
+			await expect(
+				save(
+					"A=${{vault.openbao.app/dir}}\nB=${A}/data",
+					'    volumes:\n      - "${B}:/data"',
+				),
+			).rejects.toThrow(/\$\{B\}/);
+			await expect(
+				save(
+					"A=${{vault.openbao.app/file}}\nB=${A}",
+					"    env_file: ${B:-.env}",
+				),
+			).rejects.toThrow(/\$\{B:-\.env\}/);
+		});
+
+		it("keeps the strict refusal for another cause (an unresolved project reference)", async () => {
+			await expect(
+				save(
+					"TOKEN=${{vault.openbao.app/token}}\nX=${{project.MISSING}}",
+					ENV_FILE,
+				),
+			).rejects.toThrow(/SOME_FILE/);
+		});
+	});
 });

@@ -51,6 +51,7 @@ import {
 	resolveComposeFilesMountedVolumes,
 	resolveEnvironmentReferences,
 	UNKNOWN_VARIABLE_VALUE,
+	UNRESOLVED_VARIABLE_VALUE,
 } from "@dokploy/server/utils/volume-backups/compose-volumes";
 import { parse as parseShell, quote } from "shell-quote";
 import { parse } from "yaml";
@@ -97,21 +98,35 @@ type InterpolationVariables = { env: ComposeVariables; strict: boolean };
 
 const STRICT_VARIABLES: InterpolationVariables = { env: {}, strict: true };
 
+// Same pattern as VAULT_REF_REGEX in utils/vault (kept here: this file's tests
+// replace that module).
+const VAULT_REFERENCE = /\$\{\{vault\.[a-zA-Z0-9_-]+\.[^}]+\}\}/g;
+
+// The save-time check does not resolve vault references (that is a call to the
+// vault), so a value that holds one is not known. It is marked UNRESOLVED, not
+// unknown: a bind source or env_file that uses such a variable is refused even
+// with a literal default (`${VAR:-./x}`), because the real value can be any
+// path, and so is a variable that refers to it. Every other variable keeps its
+// value. The deploy-time check resolves the references first.
+const maskVaultReferences = (text: string | null | undefined) =>
+	text?.replace(VAULT_REFERENCE, UNRESOLVED_VARIABLE_VALUE) ?? text;
+
 // The variables of the env file Dokploy writes (or stages, for a stack).
 const getInterpolationVariables = (
 	compose: ComposeForVolumeCheck,
 ): InterpolationVariables => {
 	const isStack = compose.composeType === "stack";
 	try {
-		const projectEnv = compose.environment.project.env;
-		const environmentEnv = compose.environment.env;
+		const projectEnv = maskVaultReferences(compose.environment.project.env);
+		const environmentEnv = maskVaultReferences(compose.environment.env);
+		const composeEnv = maskVaultReferences(compose.env);
 		if (isStack) {
 			// The staged file leaves out the names the docker CLI reads as its own
 			// settings (isStackEnvName), so for `docker stack deploy` they are unset.
 			const written = Object.fromEntries(
 				Object.entries(
 					getEnvironmentVariablesObject(
-						compose.env ?? "",
+						composeEnv ?? "",
 						projectEnv,
 						environmentEnv,
 					),
@@ -127,7 +142,7 @@ const getInterpolationVariables = (
 			}
 			return { env, strict: false };
 		}
-		const content = `APP_NAME=${compose.appName}\nCOMPOSE_PROJECT_NAME=${compose.appName}\n${compose.env ?? ""}${
+		const content = `APP_NAME=${compose.appName}\nCOMPOSE_PROJECT_NAME=${compose.appName}\n${composeEnv ?? ""}${
 			compose.randomize ? `\nCOMPOSE_PREFIX=${compose.suffix}` : ""
 		}`;
 		const written: Record<string, string> = {};
