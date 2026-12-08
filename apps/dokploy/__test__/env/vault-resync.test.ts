@@ -230,6 +230,14 @@ describe("resync client", () => {
 		);
 	});
 
+	it("points at the organization when the engine has no such namespace", async () => {
+		mockFetch.mockResolvedValue(jsonResponse({ errors: [] }, false, 404));
+
+		await expect(resyncClient.testConnection(config)).rejects.toThrow(
+			"Resync: token validation failed (status 404): the engine has no namespace o-k3v9w2m8q1x7. Check the Organization ID",
+		);
+	});
+
 	it("names the engine host, not the URL, when it cannot be reached", async () => {
 		mockFetch.mockRejectedValue(new TypeError("fetch failed"));
 

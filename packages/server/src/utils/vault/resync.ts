@@ -32,6 +32,7 @@ const readHints: Hints = {
 
 const tokenHints = (config: ResyncConfig): Hints => ({
 	403: `the engine refused the token in namespace ${resyncNamespace(config.organizationId)}. Check the Organization ID, and that the token is not revoked or expired`,
+	404: `the engine has no namespace ${resyncNamespace(config.organizationId)}. Check the Organization ID`,
 });
 
 const engineHost = (url: string) => {
