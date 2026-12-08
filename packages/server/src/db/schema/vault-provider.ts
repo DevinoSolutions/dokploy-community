@@ -1,3 +1,7 @@
+import {
+	RESYNC_DEFAULT_ENGINE_URL,
+	RESYNC_ID_REGEX,
+} from "@dokploy/server/utils/vault/resync-reference";
 import { jsonb, pgEnum, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { nanoid } from "nanoid";
@@ -13,6 +17,7 @@ export const vaultProviderType = pgEnum("VaultProviderType", [
 	"azure",
 	"scaleway",
 	"phase",
+	"resync",
 ]);
 
 export const hashicorpVaultConfigSchema = z.object({
@@ -88,6 +93,22 @@ export const phaseVaultConfigSchema = z.object({
 	apiUrl: z.string().url().default("https://api.phase.dev"),
 });
 
+const resyncIdSchema = (label: string, prefix: "o-" | "p-") =>
+	z
+		.string()
+		.regex(
+			RESYNC_ID_REGEX,
+			`${label} must be 3-32 lowercase letters and digits, without the "${prefix}" prefix`,
+		);
+
+export const resyncVaultConfigSchema = z.object({
+	providerType: z.literal("resync"),
+	url: z.string().url().default(RESYNC_DEFAULT_ENGINE_URL),
+	organizationId: resyncIdSchema("Organization ID", "o-"),
+	projectId: resyncIdSchema("Project ID", "p-"),
+	token: z.string().min(1),
+});
+
 export const vaultProviderConfigSchema = z.discriminatedUnion("providerType", [
 	hashicorpVaultConfigSchema,
 	infisicalVaultConfigSchema,
@@ -97,6 +118,7 @@ export const vaultProviderConfigSchema = z.discriminatedUnion("providerType", [
 	azureVaultConfigSchema,
 	scalewayVaultConfigSchema,
 	phaseVaultConfigSchema,
+	resyncVaultConfigSchema,
 ]);
 
 export type VaultProviderConfig = z.infer<typeof vaultProviderConfigSchema>;
