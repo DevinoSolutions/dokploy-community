@@ -474,6 +474,12 @@ describe("resync server token check", () => {
 		});
 	});
 
+	it("reads OpenBao's own expiry format, with nanoseconds", () => {
+		expect(
+			check({ expire_time: "2027-01-07T09:02:01.662306255Z" })().expiresAt,
+		).toEqual(new Date("2027-01-07T09:02:01.662Z"));
+	});
+
 	it("accepts the token of a server limited to one entry", () => {
 		expect(check({ policies: ["p-p4n6t0c2z8r5-staging-m-dok1"] })()).toEqual({
 			expiresAt: new Date(EXPIRES),
