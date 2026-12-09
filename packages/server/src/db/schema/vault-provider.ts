@@ -1,6 +1,8 @@
 import {
 	RESYNC_DEFAULT_ENGINE_URL,
 	RESYNC_ID_REGEX,
+	RESYNC_TOKEN_REGEX,
+	resyncEngineUrlProblem,
 } from "@dokploy/server/utils/vault/resync-reference";
 import { jsonb, pgEnum, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -103,15 +105,28 @@ const resyncIdSchema = (label: string, prefix: "o-" | "p-") =>
 
 export const resyncVaultConfigSchema = z.object({
 	providerType: z.literal("resync"),
-	url: z.string().url().default(RESYNC_DEFAULT_ENGINE_URL),
+	url: z
+		.string()
+		.superRefine((url, ctx) => {
+			const problem = resyncEngineUrlProblem(url);
+			if (problem) {
+				ctx.addIssue({ code: "custom", message: problem });
+			}
+		})
+		.default(RESYNC_DEFAULT_ENGINE_URL),
 	organizationId: resyncIdSchema("Organization ID", "o-"),
 	projectId: resyncIdSchema("Project ID", "p-"),
 	// The fork stores this token encrypted ("enc:v1:..."): a value of that shape
 	// typed in is refused, so a copied ciphertext can never be fed back in to
-	// make this server decrypt it.
+	// make this server decrypt it. The browser's "********" (keep the saved
+	// token) is printable ASCII, so it passes the shape check.
 	token: z
 		.string()
 		.min(1)
+		.regex(
+			RESYNC_TOKEN_REGEX,
+			"The server token is letters, digits and symbols, with no space or line break",
+		)
 		.refine((token) => !token.startsWith("enc:"), {
 			message: "Paste the server token Resync shows",
 		}),

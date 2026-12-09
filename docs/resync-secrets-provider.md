@@ -17,7 +17,11 @@ token. Resync shows the token once, with the values to copy:
 | Project (KV mount)         | Secrets engine mount, `p-<id>` (same for `p-`)         |
 | Server Token               | Token                                                  |
 
-Change the engine URL only for a self-hosted Resync. **Test connection** asks
+Change the engine URL only for a self-hosted Resync. It must use `https`;
+plain `http` is accepted only to loopback (`localhost`, `127.0.0.1`, `[::1]`)
+or to a single-label host with no dot (a docker service name such as
+`rsp-openbao` on the server's own network). A user or password in the URL is
+refused. **Test connection** asks
 the engine about the token (`lookup-self` in the organization's namespace); it
 does not prove the token can read the environment, a deploy does.
 
@@ -32,6 +36,15 @@ does not prove the token can read the environment, a deploy does.
   token (`root`, `default`), a token of another project or organization, or one
   that never expires is refused with a message that names Resync and never the
   token. Shape from control: `reconcile.MachinePolicyName`.
+- **No redirects.** Every request to the engine is sent with
+  `redirect: "manual"`: a 3xx answer is an error ("the engine answered with a
+  redirect"), never followed, because fetch would carry `X-Vault-Token` and
+  `X-Vault-Namespace` on to whatever host it names.
+- **The token is printable ASCII.** A token with a space, a line break or any
+  other control or non-ASCII character is refused on save, so fetch never
+  quotes it back in an error. A request that fails before an answer reports
+  only the error's name and code (`TypeError: ECONNREFUSED`), never fetch's
+  message, which can hold the header value or the URL.
 - **One environment per provider.** A reference to another environment than the
   token's is refused before any read; add one provider per environment.
 - **Encrypted at rest.** The token is stored encrypted in
@@ -82,4 +95,10 @@ refusals, the namespace and mount derivation, the request shape, the error
 texts and that no error carries the token or its ciphertext; the server-token
 check (two accepted shapes, twenty refused ones); the token sealed on save,
 kept sealed through a masked update and decrypted only for the request; the
-expiry recorded on save and on deploy, and its label on the card.
+expiry recorded on save and on deploy, and its label on the card; the Engine
+URL and token shapes accepted and refused; no request allowed to follow a
+redirect. `apps/dokploy/__test__/env/vault-resync-network.test.ts` runs the
+client against real local HTTP servers with Node's own fetch: a 302/307/308 to
+another origin fails and that origin never sees a request, and a token with a
+line break, carriage return or NUL, or an Engine URL with a password, fails
+with an error that holds neither.

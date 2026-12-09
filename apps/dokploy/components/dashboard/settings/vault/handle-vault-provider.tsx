@@ -2,6 +2,8 @@ import {
 	normalizeResyncId,
 	RESYNC_DEFAULT_ENGINE_URL,
 	RESYNC_ID_REGEX,
+	RESYNC_TOKEN_REGEX,
+	resyncEngineUrlProblem,
 } from "@dokploy/server/utils/vault/resync-reference";
 import { standardSchemaResolver as zodResolver } from "@hookform/resolvers/standard-schema";
 import { PenBoxIcon, PlusIcon } from "lucide-react";
@@ -207,11 +209,21 @@ const VaultProviderSchema = z
 			});
 		}
 		if (data.providerType === "resync") {
-			if (data.resyncUrl && !isValidUrl(data.resyncUrl)) {
+			const urlProblem =
+				data.resyncUrl && resyncEngineUrlProblem(data.resyncUrl);
+			if (urlProblem) {
 				ctx.addIssue({
 					code: z.ZodIssueCode.custom,
-					message: `Enter a valid URL (e.g. ${RESYNC_DEFAULT_ENGINE_URL})`,
+					message: `${urlProblem} (e.g. ${RESYNC_DEFAULT_ENGINE_URL})`,
 					path: ["resyncUrl"],
+				});
+			}
+			if (data.resyncToken && !RESYNC_TOKEN_REGEX.test(data.resyncToken)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message:
+						"The server token is letters, digits and symbols, with no space or line break",
+					path: ["resyncToken"],
 				});
 			}
 			for (const [field, prefix] of [

@@ -8,6 +8,41 @@ export const RESYNC_DEFAULT_ENGINE_URL = "https://engine.resyncsecrets.com";
 
 export const RESYNC_ID_REGEX = /^[a-z0-9]{3,32}$/;
 
+// A server token is printable ASCII with no space: anything else (a pasted
+// line break, a NUL) makes fetch refuse the header and quote it whole in the
+// error.
+export const RESYNC_TOKEN_REGEX = /^[\x21-\x7e]+$/;
+
+const PLAIN_HTTP_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Why an Engine URL is refused, or null when it is accepted: https, or plain
+ * http only to loopback or to a single-label host (a docker service name such
+ * as rsp-openbao, on the server's own network); never a user or password in
+ * the URL.
+ */
+export const resyncEngineUrlProblem = (value: string): string | null => {
+	let url: URL;
+	try {
+		url = new URL(value);
+	} catch {
+		return "Enter a valid URL";
+	}
+	if (url.username || url.password) {
+		return "Leave the user and password out of the Engine URL";
+	}
+	if (url.protocol === "https:") {
+		return null;
+	}
+	if (
+		url.protocol === "http:" &&
+		(PLAIN_HTTP_HOSTS.has(url.hostname) || /^[a-z0-9_-]+$/.test(url.hostname))
+	) {
+		return null;
+	}
+	return "The Engine URL must use https (plain http only to localhost or a docker service name)";
+};
+
 // Same as the keys Resync accepts in a dotenv file.
 export const RESYNC_KEY_REGEX = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 

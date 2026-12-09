@@ -206,6 +206,61 @@ describe("resync config", () => {
 		).toBe(false);
 	});
 
+	it.each([
+		"https://engine.resyncsecrets.com",
+		"https://vault.example.com:8200/",
+		"http://localhost:8200",
+		"http://127.0.0.1:8200",
+		"http://[::1]:8200",
+		"http://rsp-openbao:8200",
+		"http://openbao",
+		"http://resync_openbao:8200",
+	])("accepts the engine URL %s", (url) => {
+		expect(resyncVaultConfigSchema.safeParse({ ...config, url }).success).toBe(
+			true,
+		);
+	});
+
+	it.each([
+		["http://engine.resyncsecrets.com", "must use https"],
+		["http://10.0.0.5:8200", "must use https"],
+		["http://192.168.1.10", "must use https"],
+		["http://localhost.attacker.example", "must use https"],
+		["ftp://engine.resyncsecrets.com", "must use https"],
+		["javascript:alert(1)", "must use https"],
+		["engine.resyncsecrets.com", "Enter a valid URL"],
+		["https://operator:hunter2@engine.resyncsecrets.com", "user and password"],
+		["https://operator@engine.resyncsecrets.com", "user and password"],
+		["http://u:p@localhost:8200", "user and password"],
+	])("refuses the engine URL %s", (url, why) => {
+		const parsed = resyncVaultConfigSchema.safeParse({ ...config, url });
+		expect(parsed.success).toBe(false);
+		expect(parsed.error?.issues[0]?.message).toContain(why);
+		expect(JSON.stringify(parsed.error?.issues)).not.toContain("hunter2");
+	});
+
+	it.each([
+		["a line break", `${TOKEN}\n`],
+		["a carriage return", "s.abc\rdef"],
+		["a NUL", "s.abc\u0000def"],
+		["a space", "s.abc def"],
+		["a tab", "s.abc\tdef"],
+		["a non-ASCII letter", "s.abcdé"],
+	])("refuses a server token with %s", (_why, token) => {
+		const parsed = resyncVaultConfigSchema.safeParse({ ...config, token });
+		expect(parsed.success).toBe(false);
+		expect(parsed.error?.issues[0]?.message).toContain(
+			"no space or line break",
+		);
+	});
+
+	it("still takes the mask that keeps the saved token", () => {
+		expect(
+			resyncVaultConfigSchema.safeParse({ ...config, token: "********" })
+				.success,
+		).toBe(true);
+	});
+
 	it("takes the namespace and mount Resync shows as the bare ids", () => {
 		expect(normalizeResyncId(" o-k3v9w2m8q1x7 ", "o-")).toBe("k3v9w2m8q1x7");
 		expect(normalizeResyncId("p-p4n6t0c2z8r5", "p-")).toBe("p4n6t0c2z8r5");
@@ -346,7 +401,13 @@ describe("resync client", () => {
 	});
 
 	it("names the engine host, not the URL, when it cannot be reached", async () => {
-		mockFetch.mockRejectedValue(new TypeError("fetch failed"));
+		mockFetch.mockRejectedValue(
+			new TypeError("fetch failed", {
+				cause: Object.assign(new Error("connect ECONNREFUSED"), {
+					code: "ECONNREFUSED",
+				}),
+			}),
+		);
 
 		await expect(
 			resyncClient.testConnection({
@@ -354,7 +415,49 @@ describe("resync client", () => {
 				url: "https://operator:hunter2@engine.example.com",
 			}),
 		).rejects.toThrow(
-			"Resync: request to engine.example.com failed (fetch failed)",
+			"Resync: request to engine.example.com failed (TypeError: ECONNREFUSED)",
+		);
+	});
+
+	it("reports a failed request by its name and code, never its message", async () => {
+		mockFetch.mockRejectedValue(
+			new TypeError(`Headers.append: "${TOKEN}" is an invalid header value.`),
+		);
+
+		const error = await errorOf(resyncClient.testConnection(config));
+
+		expect(error.message).toBe(
+			"Resync: request to engine.resyncsecrets.com failed (TypeError)",
+		);
+	});
+
+	it("never lets a request follow a redirect", async () => {
+		engine({ "prod/app": { A: "1" } });
+		await resyncClient.getSecrets(config, ["prod:A"]);
+		await resyncClient.testConnection(config);
+		mockFetch.mockImplementation(async (url: string) =>
+			url.endsWith("/lookup-self")
+				? jsonResponse(lookupSelf())
+				: jsonResponse({ data: { keys: [] } }),
+		);
+		await resyncClient.listSecretNames?.(config);
+
+		expect(mockFetch.mock.calls.length).toBeGreaterThanOrEqual(5);
+		for (const [, init] of mockFetch.mock.calls) {
+			expect((init as RequestInit).redirect).toBe("manual");
+		}
+	});
+
+	it("names the redirect when the engine answers with one", async () => {
+		mockFetch.mockResolvedValue(jsonResponse({}, false, 307));
+
+		await expect(resyncClient.testConnection(config)).rejects.toThrow(
+			"Resync: token validation failed (status 307): the engine answered with a redirect, and Dokploy never follows one with the token",
+		);
+
+		engine({ "prod/app": 308 });
+		await expect(resyncClient.getSecrets(config, ["prod:A"])).rejects.toThrow(
+			"(status 308): the engine answered with a redirect",
 		);
 	});
 
@@ -390,6 +493,9 @@ describe("resync client", () => {
 
 	it("lists keys as references for the secret picker", async () => {
 		mockFetch.mockImplementation(async (url: string) => {
+			if (url.endsWith("/v1/auth/token/lookup-self")) {
+				return jsonResponse(lookupSelf());
+			}
 			if (url.endsWith("/metadata?list=true")) {
 				return jsonResponse({ data: { keys: ["prod/"] } });
 			}
@@ -402,10 +508,24 @@ describe("resync client", () => {
 		const names = await resyncClient.listSecretNames?.(config);
 
 		expect(names).toEqual(["prod/app:DATABASE_URL"]);
-		expect(requestedUrl()).toBe(
+		expect(requestedUrl(0)).toBe(
+			"https://engine.resyncsecrets.com/v1/auth/token/lookup-self",
+		);
+		expect(requestedUrl(1)).toBe(
 			"https://engine.resyncsecrets.com/v1/p-p4n6t0c2z8r5/metadata?list=true",
 		);
-		expect(requestedHeaders()["X-Vault-Namespace"]).toBe("o-k3v9w2m8q1x7");
+		expect(requestedHeaders(1)["X-Vault-Namespace"]).toBe("o-k3v9w2m8q1x7");
+	});
+
+	it("lists nothing for a token that is not a server token", async () => {
+		engine({}, lookupSelf({ policies: ["p-p4n6t0c2z8r5-prod-rw"] }));
+
+		await expect(resyncClient.listSecretNames?.(config)).rejects.toThrow(
+			"Resync: this is not a Resync server token for project p-p4n6t0c2z8r5",
+		);
+		expect(requestedUrls()).toEqual([
+			"https://engine.resyncsecrets.com/v1/auth/token/lookup-self",
+		]);
 	});
 
 	it("resolves env references end to end through a resync provider and records the expiry", async () => {

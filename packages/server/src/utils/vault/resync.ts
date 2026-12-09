@@ -30,6 +30,12 @@ const plainToken = (config: ResyncConfig) => {
 	}
 };
 
+// No Resync request follows a redirect: fetch would send X-Vault-Token and
+// X-Vault-Namespace on to whatever host a 3xx names (only Authorization and
+// Cookie are dropped across origins). "manual" hands the 3xx back as the
+// answer, so it fails like any other error status.
+const NO_REDIRECTS = "manual" as const;
+
 // Resync runs OpenBao, so the HashiCorp client makes the reads (same KV v2
 // reads and listing); this client derives the namespace and mount from
 // Resync's ids, checks that the token is a Resync server token, and rewrites
@@ -40,18 +46,31 @@ const toOpenBaoConfig = (config: ResyncConfig) => ({
 	token: plainToken(config),
 	namespace: resyncNamespace(config.organizationId),
 	mount: resyncMount(config.projectId),
+	redirect: NO_REDIRECTS,
 });
 
 const HASHICORP_PREFIX = "HashiCorp Vault: ";
 
 type Hints = Partial<Record<number, string>>;
 
+const REDIRECT_HINT =
+	"the engine answered with a redirect, and Dokploy never follows one with the token. Set the Engine URL to the address the engine itself serves";
+const redirectHints: Hints = {
+	301: REDIRECT_HINT,
+	302: REDIRECT_HINT,
+	303: REDIRECT_HINT,
+	307: REDIRECT_HINT,
+	308: REDIRECT_HINT,
+};
+
 const readHints: Hints = {
+	...redirectHints,
 	403: "the token cannot read it. A Resync server token reads only the environment (or the one entry) it was created for",
 	404: "nothing is stored there. Check the environment and entry names",
 };
 
 const tokenHints = (config: ResyncConfig): Hints => ({
+	...redirectHints,
 	403: `the engine refused the token in namespace ${resyncNamespace(config.organizationId)}. Check the Organization ID, and that the token is not revoked or expired`,
 	404: `the engine has no namespace ${resyncNamespace(config.organizationId)}. Check the Organization ID`,
 });
@@ -62,6 +81,21 @@ const engineHost = (url: string) => {
 	} catch {
 		return "the Resync engine";
 	}
+};
+
+// What a failed request reports: the error's name and its cause's code
+// (TypeError: ECONNREFUSED, TimeoutError), never a message. fetch puts the
+// whole header value in some (an invalid X-Vault-Token is quoted in full) and
+// the whole URL, userinfo included, in others.
+const describeFailure = (error: unknown) => {
+	if (!(error instanceof Error)) {
+		return "unknown error";
+	}
+	const name = /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : "Error";
+	const code = (error.cause as { code?: unknown } | undefined)?.code;
+	return typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)
+		? `${name}: ${code}`
+		: name;
 };
 
 const asResyncError = (error: unknown, config: ResyncConfig, hints: Hints) => {
@@ -78,7 +112,7 @@ const asResyncError = (error: unknown, config: ResyncConfig, hints: Hints) => {
 		);
 	}
 	return new Error(
-		`Resync: request to ${engineHost(config.url)} failed (${message})`,
+		`Resync: request to ${engineHost(config.url)} failed (${describeFailure(error)})`,
 		{ cause: error },
 	);
 };
@@ -197,6 +231,7 @@ export const inspectResyncToken = async (
 					"X-Vault-Token": openBao.token,
 					"X-Vault-Namespace": openBao.namespace,
 				},
+				redirect: openBao.redirect,
 			},
 		);
 	} catch (error) {
@@ -267,8 +302,15 @@ export const resyncClient: VaultClient<ResyncConfig> = {
 	},
 
 	async listSecretNames(config) {
-		return (
-			(await hashicorpClient.listSecretNames?.(toOpenBaoConfig(config))) ?? []
-		);
+		// The same server-token check as a read and Test connection: the picker
+		// lists nothing for a token that is not one.
+		await inspectResyncToken(config);
+		try {
+			return (
+				(await hashicorpClient.listSecretNames?.(toOpenBaoConfig(config))) ?? []
+			);
+		} catch (error) {
+			throw asResyncError(error, config, readHints);
+		}
 	},
 };
