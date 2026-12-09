@@ -16,6 +16,9 @@ export const REVIEWED_NOT_SECRET: Record<string, string> = {
 	"account.resetPasswordExpiresAt": "expiry timestamp, not the token",
 	"oauth_access_token.accessTokenExpiresAt": "expiry timestamp, not the token",
 	"oauth_access_token.refreshTokenExpiresAt": "expiry timestamp, not the token",
+	// Secrets providers: when the provider's credential expires (Resync: the server token's expire_time).
+	"vault_provider.credentialExpiresAt":
+		"expiry timestamp of the provider credential, not the credential",
 	"oauth_client.clientCredentialsScopes": "list of scope names",
 	"oauth_client.tokenEndpointAuthMethod": "name of an auth method",
 	"oauth_client.dpopBoundAccessTokens": "boolean setting",

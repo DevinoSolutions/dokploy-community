@@ -1,3 +1,4 @@
+import { describeCredentialExpiry } from "@dokploy/server/utils/vault/credential-expiry";
 import { Loader2, Trash2, Vault } from "lucide-react";
 import { toast } from "sonner";
 import { vaultProviderIcons } from "@/components/icons/vault-provider-icons";
@@ -23,6 +24,28 @@ const providerLabels: Record<string, string> = {
 	azure: "Azure Key Vault",
 	scaleway: "Scaleway Secret Manager",
 	phase: "Phase",
+	resync: "Resync",
+};
+
+const expiryBadgeVariant = {
+	ok: "secondary",
+	warning: "yellow",
+	expired: "red",
+} as const;
+
+const CredentialExpiryBadge = ({ expiresAt }: { expiresAt: string | null }) => {
+	const expiry = describeCredentialExpiry(expiresAt);
+	if (!expiry) {
+		return null;
+	}
+	return (
+		<Badge
+			variant={expiryBadgeVariant[expiry.level]}
+			title={`Read from the provider when it was saved and at each deploy. Expires ${new Date(expiresAt ?? "").toLocaleString()}`}
+		>
+			{expiry.label}
+		</Badge>
+	);
 };
 
 export const ShowVaultProviders = () => {
@@ -99,6 +122,9 @@ export const ShowVaultProviders = () => {
 																			{providerLabels[provider.providerType] ??
 																				provider.providerType}
 																		</Badge>
+																		<CredentialExpiryBadge
+																			expiresAt={provider.credentialExpiresAt}
+																		/>
 																		<span className="text-xs text-muted-foreground">
 																			{"${{vault." + provider.name + ".…}}"}
 																		</span>
