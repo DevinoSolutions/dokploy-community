@@ -52,9 +52,31 @@ jobs:
           docker swarm init
           docker network create --driver overlay dokploy-network || true
           echo "✅ Docker Swarm initialized"
-      
+
+      # A throwaway Postgres for __test__/db/better-auth-pg-guarded-increment.test.ts,
+      # which skips itself without DOKPLOY_PG_RACE_ADMIN_URL.
+      - name: Start Postgres for the race tests
+        if: matrix.job == 'test'
+        run: |
+          docker run -d --name dokploy-pg-race \
+            -e POSTGRES_PASSWORD=ci-race \
+            -p 127.0.0.1:55432:5432 postgres:16
+          for _ in $(seq 1 60); do
+            if docker exec dokploy-pg-race pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs dokploy-pg-race
+          exit 1
+
       - run: pnpm install --frozen-lockfile
       # The build job runs `pnpm build`, which builds packages/server first.
       - run: pnpm server:build
         if: matrix.job != 'build'
       - run: pnpm ${{ matrix.job }}
+        env:
+          # The test leg has a Docker daemon and the Postgres above, so the
+          # suites gated on these run here instead of skipping themselves.
+          DOKPLOY_DOCKER_REAL_TESTS: ${{ matrix.job == 'test' && '1' || '' }}
+          DOKPLOY_PG_RACE_ADMIN_URL: ${{ matrix.job == 'test' && 'postgres://postgres:ci-race@127.0.0.1:55432/postgres' || '' }}
