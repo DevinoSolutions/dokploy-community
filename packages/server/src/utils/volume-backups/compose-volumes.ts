@@ -1036,11 +1036,14 @@ const collectHostPaths = (
 		}
 		if (REMOTE_BUILD_CONTEXT.test(text)) {
 			// Under `strict` a variable could also bring the climb (`${A}/${B}`),
-			// so any of them in a remote-looking value is checked as a path.
+			// so any of them in a remote-looking value is checked as a path, and
+			// so is a variable whose value cannot be followed (a forward
+			// reference, a vault reference).
 			if (
 				mayClimb(text) ||
 				mayClimb(raw) ||
-				(options.strict && firstVariableIndex(raw) >= 0)
+				(options.strict && firstVariableIndex(raw) >= 0) ||
+				referencesUnresolvedVariable(raw, options)
 			) {
 				checkPath(raw, what);
 			}

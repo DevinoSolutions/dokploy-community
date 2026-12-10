@@ -446,6 +446,33 @@ describe("remote-looking and file:// contexts that climb", () => {
 		).toHaveLength(1);
 	});
 
+	// A variable whose value could not be followed (a forward reference, a vault
+	// reference) can bring the climb as well, as any variable does under strict.
+	it("refuses one with a variable whose value cannot be followed", () => {
+		const env = { A: "\u0002" };
+		for (const context of ["github.com/${A}", "https://x/${A}", "git@x/${A}"]) {
+			expect(
+				check(service(`    build: '${context}'`), { env }).unresolved,
+			).toEqual([
+				`build context "${context}" (a variable whose value refers to a variable that cannot be followed)`,
+			]);
+			expect(
+				check(
+					service(
+						`    build:\n      context: .\n      additional_contexts:\n        a: '${context}'`,
+					),
+					{ env },
+				).unresolved,
+			).toHaveLength(1);
+		}
+		// A plain value is still read as a URL.
+		expect(
+			check(service("    build: 'github.com/${A}'"), {
+				env: { A: "acme/app" },
+			}),
+		).toEqual(clean);
+	});
+
 	it("keeps real URLs, with and without a fragment, and a harmless climb", () => {
 		for (const context of [
 			"https://github.com/acme/app.git#main:sub",
@@ -990,6 +1017,21 @@ configs:
 					'    volumes:\n      - "${SECRET_DIR:-./data}:/data"',
 				),
 			).rejects.toThrow(/SECRET_DIR/);
+		});
+
+		it("refuses a remote-looking build context whose variable is a vault reference", async () => {
+			await expect(
+				save(
+					"REPO_PATH=${{vault.openbao.app/repo}}",
+					"    build: github.com/${REPO_PATH}",
+				),
+			).rejects.toThrow(/REPO_PATH/);
+			await expect(
+				save(
+					"REPO_PATH=${{vault.openbao.app/repo}}",
+					"    build:\n      context: https://example.com/${REPO_PATH}",
+				),
+			).rejects.toThrow(/REPO_PATH/);
 		});
 
 		it("refuses a path whose variable is a vault reference with text around it", async () => {
