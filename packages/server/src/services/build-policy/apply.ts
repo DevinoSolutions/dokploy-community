@@ -16,10 +16,7 @@ import { getGitCommitInfo } from "@dokploy/server/utils/providers/git";
 import { quote } from "shell-quote";
 import { getDokployUrl } from "../admin";
 import { updateApplicationStatus } from "../application";
-import {
-	type DeployHostApplication,
-	deploysOnServingHost,
-} from "../deploy-host";
+import type { DeployHostApplication } from "../deploy-host";
 import {
 	createDeployment,
 	updateDeployment,
@@ -199,10 +196,12 @@ export const reportBuildPolicyPlanFailure = async ({
 				title: titleLog,
 				description: descriptionLog,
 			},
-			// The refusal is written on the serving host below; for a prebuilt image the
-			// log has to be created there too, or a build server that is down loses
-			// the message (T-25329).
-			{ logOnServingHost: deploysOnServingHost(application) },
+			// The refusal is written on the serving host below, so the log is created
+			// there too, whatever the application builds on: a refused deploy runs
+			// nothing on a build server, and a log created there would stay empty (the
+			// line goes to the serving host) or fail with the build server down, which
+			// loses the message and the notification (T-25329).
+			{ logOnServingHost: true },
 		);
 
 		const command = `echo "${encodeBase64(`\n❌ [build-policy] ${message}\n`)}" | base64 -d >> "${deployment.logPath}";`;
