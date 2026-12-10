@@ -61,15 +61,20 @@ import {
 	cancelBuildServerDeploymentsForService,
 	DeploymentCancelledError,
 	isCancelAwareDeployment,
+	markServingHostDeploy,
 	runServingHostScript,
 } from "@dokploy/server/services/deployment-cancel";
 import {
 	getRemoteBuildCancelTarget,
 	getReleaseCancelTarget,
+	getServingHostDeployKey,
 	getServingHostPullCancelTarget,
 	getServingHostPullKey,
 } from "@dokploy/server/utils/builders/remote-build-cancel";
-import { registerRemoteBuild } from "@dokploy/server/utils/process/remote-build-registry";
+import {
+	hasRunningRemoteBuild,
+	registerRemoteBuild,
+} from "@dokploy/server/utils/process/remote-build-registry";
 
 const REMOTE_PID_DIR = "/etc/dokploy/logs/.build-pids";
 
@@ -295,6 +300,62 @@ describe("application.killBuild: a prebuilt image pulled on the serving host", (
 		expect(allKillCommands()).toHaveLength(0);
 		expect(mocks.updateSets).toHaveLength(0);
 		expect(mocks.applicationsFindFirst).not.toHaveBeenCalled();
+	});
+
+	// The pull has ended and the deploy runs its pre-deploy hook: the claim alone
+	// stops it before it replaces the container (its next check), as a
+	// build-server deploy is stopped. There is no pull left to signal.
+	it("cancels a deployment past its pull (a pre-deploy hook), without signalling anything", async () => {
+		mocks.deploymentsFindMany.mockResolvedValue([row("dep-1")]);
+		const unmark = markServingHostDeploy({
+			deploymentId: "dep-1",
+			buildServerId: null,
+			cancelableOnServingHost: true,
+		});
+
+		const result = await cancelBuildServerDeploymentsForService({
+			type: "application",
+			applicationId: "a1",
+		});
+		unmark();
+
+		expect(result).toEqual({
+			usesBuildServer: true,
+			cancelled: 1,
+			stopped: 1,
+			warnings: [],
+			deploymentIds: ["dep-1"],
+		});
+		expect(mocks.updateSets[0]).toMatchObject({ status: "cancelled" });
+		expect(allKillCommands()).toHaveLength(0);
+		expect(decodedRemoteLogLines().join("\n")).toContain(
+			"No image pull was running on the serving host",
+		);
+	});
+
+	it("marks only a deploy that pulls cancel-aware on its serving host, until it ends", () => {
+		const key = getServingHostDeployKey("dep-1");
+		const unmark = markServingHostDeploy({
+			deploymentId: "dep-1",
+			buildServerId: null,
+			cancelableOnServingHost: true,
+		});
+		expect(hasRunningRemoteBuild(key)).toBe(true);
+		unmark();
+		unmark();
+		expect(hasRunningRemoteBuild(key)).toBe(false);
+		for (const deployment of [
+			{ deploymentId: "dep-1", buildServerId: null },
+			{ deploymentId: "dep-1", buildServerId: "build-1" },
+			{
+				deploymentId: "dep-1",
+				buildServerId: "build-1",
+				cancelableOnServingHost: true,
+			},
+		]) {
+			markServingHostDeploy(deployment);
+			expect(hasRunningRemoteBuild(key)).toBe(false);
+		}
 	});
 
 	it("says so in the log when the pull ended just before the signal", async () => {
@@ -614,6 +675,26 @@ describe("deployment cancel by id (Kill process, the watchdog, the queue)", () =
 			status: "not-running",
 		});
 		unregister();
+		expect(allKillCommands()).toHaveLength(0);
+	});
+
+	it("cancels a deployment past its pull by id, without signalling anything", async () => {
+		mocks.deploymentsFindFirst.mockResolvedValue(deploymentRow());
+		const unmark = markServingHostDeploy({
+			deploymentId: "dep-1",
+			buildServerId: null,
+			cancelableOnServingHost: true,
+		});
+
+		const outcome = await cancelBuildServerDeploymentById("dep-1");
+		unmark();
+
+		expect(outcome).toMatchObject({
+			status: "cancelled",
+			result: "NONE",
+			genericStopNeeded: false,
+		});
+		expect(mocks.updateSets[0]).toMatchObject({ status: "cancelled" });
 		expect(allKillCommands()).toHaveLength(0);
 	});
 
