@@ -2,6 +2,26 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
+### New in v0.31.4-community.6
+
+Upgrade notes: two additive database migrations (0240 adds the `resync` secret provider type, 0241 adds a nullable `credentialExpiresAt` column on `vault_provider`; both are guarded and safe to re-run) and nothing to configure. This release includes everything in v0.31.4-community.5. An image-only rollback to v0.31.4-community.5 keeps working, because both migrations only add.
+
+**Added.**
+
+- Resync (resyncsecrets.com) is now a named secret provider, next to Infisical, Doppler, Phase and the rest. You enter the engine URL (default `https://engine.resyncsecrets.com`), the organization (`o-...`), the project (`p-...`) and a server token, and reference values with `${{vault.<name>.<env>:KEY}}` (the `app` entry) or `${{vault.<name>.<env>/<entry>:KEY}}` (another entry). The token is stored encrypted, and only a Resync server token for that project, with an expiry, is accepted at save, on Test connection and at every deploy. The provider card shows how many days the token has left (by BSalaeddin, #669, T-25523).
+
+**Fixed.**
+
+- A compose build context that looks remote (`github.com/...`, `https://...`) but contains a variable whose value comes from the vault, or cannot be followed, is checked as a path again when you save, so it can no longer hide a climb out of the project directory. A plain variable is still read as a URL. The deploy-time check was never affected (#671).
+- A deploy that the build policy refuses now writes its log on the serving host. Before, an application that builds on a build server showed an empty log for the refusal, and when the build server was down the refusal and its build-error notification were lost (#672).
+- Kill build now also stops a prebuilt-image deploy on its serving host after its image pull has finished, for example during the pre-deploy hook. Before, the button said nothing was running and the deploy went on to replace the container (#675).
+- The email preview project's lock file now resolves engine.io 6.6.13, which fixes GHSA-v775-f652-7rv6 (denial of service through an unhandled upgrade error) (#655).
+
+**CI.**
+
+- The pull request test job now runs the real Docker log-viewer and deploy-hook suites and the Postgres race test, which were skipped before; the log-viewer suite had gone stale and was fixed to match (#670).
+- The test job's Nixpacks and Railpack installs now fail the step when the download or install fails, instead of passing and failing later (#673).
+
 ### New in v0.31.4-community.5
 
 Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.4. An image-only rollback to v0.31.4-community.4 keeps working.
