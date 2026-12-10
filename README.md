@@ -123,7 +123,7 @@ Only what upstream Dokploy does not ship. The **[changelog](https://github.com/D
 
 ## What's new in v0.31.4-community.6
 
-- Resync is now a named secret provider (by BSalaeddin). Enter the engine URL, organization, project and a server token, then reference values with `${{vault.<name>.<env>:KEY}}`. The token is stored encrypted, only a Resync server token with an expiry is accepted, and the provider card shows how many days it has left.
+- Resync is now a named secret provider (by BSalaeddin). Enter the engine URL, organization, project and a server token, then reference values with the usual vault reference. The token is stored encrypted, only a Resync server token with an expiry is accepted, and the provider card shows how many days it has left.
 - A refused build-policy deploy now writes its log on the serving host, and Kill build also stops a prebuilt-image deploy on its serving host after its pull (for example during the pre-deploy hook).
 - A remote-looking compose build context that contains a vault-valued variable is checked as a path again when you save. The emails project's lock now resolves engine.io 6.6.13 (GHSA-v775-f652-7rv6). The pull request test job now runs the real Docker and Postgres suites.
 - Two additive database migrations (0240, 0241), and an image-only rollback to v0.31.4-community.5 keeps working. Full notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)**.
