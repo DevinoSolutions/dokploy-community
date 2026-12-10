@@ -21,6 +21,7 @@ Upgrade notes: two additive database migrations (0240 adds the `resync` secret p
 
 - The pull request test job now runs the real Docker log-viewer and deploy-hook suites and the Postgres race test, which were skipped before; the log-viewer suite had gone stale and was fixed to match (#670).
 - The test job's Nixpacks and Railpack installs now fail the step when the download or install fails, instead of passing and failing later (#673).
+- The security audit mutes two MongoDB driver advisories (GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm) that reach Dokploy only through better-auth's MongoDB adapter, which this Postgres-only project never loads. The mutes expire on 2027-01-09 and are removed once better-auth depends on mongodb 7.8.0 or later (#676).
 
 ### New in v0.31.4-community.5
 
