@@ -677,8 +677,8 @@ describe("no silent local fallback", () => {
 				applicationId: "app-1",
 				title: "Manual deployment",
 			}),
-			// The refusal is logged on the serving host for a prebuilt image only.
-			{ logOnServingHost: false },
+			// The refusal is written on the serving host, so its log is created there.
+			{ logOnServingHost: true },
 		);
 	});
 

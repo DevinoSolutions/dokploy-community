@@ -104,34 +104,37 @@ describe("reportBuildPolicyPlanFailure", () => {
 				title: "Manual deployment",
 				description: "from the dashboard",
 			},
-			{ logOnServingHost: false },
+			{ logOnServingHost: true },
 		);
 	});
 
-	// T-25329: a prebuilt image never uses the build server, so a build server
-	// that is down must not lose the refusal ("no release yet" and the like).
+	// T-25329: the refusal is appended on the serving host, so the log has to be
+	// created there as well, whatever the application builds on. On the build
+	// server the log would stay empty (the line goes to another host) and a build
+	// server that is down would lose the refusal and its notification.
 	it.each([
-		["a Docker image", "docker"],
-		["a GitHub Actions service", "github-actions"],
-	])("creates the log of %s on the serving host", async (_n, sourceType) => {
-		await report(APPLICATION(null, { sourceType }));
-		expect(mocks.createDeployment).toHaveBeenCalledWith(expect.anything(), {
-			logOnServingHost: true,
-		});
-	});
-
-	it("keeps the build server for a prebuilt image that pushes a rollback image", async () => {
-		await report(
-			APPLICATION(null, {
+		["a Docker image", { sourceType: "docker" }],
+		["a GitHub Actions service", { sourceType: "github-actions" }],
+		["an application that builds on a build server", {}],
+		[
+			"a prebuilt image that pushes a rollback image",
+			{
 				sourceType: "docker",
 				rollbackActive: true,
 				rollbackRegistry: { registryId: "reg-1" },
-			}),
-		);
-		expect(mocks.createDeployment).toHaveBeenCalledWith(expect.anything(), {
-			logOnServingHost: false,
-		});
-	});
+			},
+		],
+	])(
+		"creates the log of %s on the serving host, where the refusal is written",
+		async (_n, extra) => {
+			await report(APPLICATION("deploy-server-1", extra));
+			expect(mocks.createDeployment).toHaveBeenCalledWith(expect.anything(), {
+				logOnServingHost: true,
+			});
+			expect(mocks.execAsyncRemote).toHaveBeenCalledTimes(1);
+			expect(mocks.execAsyncRemote.mock.calls[0]?.[0]).toBe("deploy-server-1");
+		},
+	);
 
 	it("marks the deployment and the application as errored", async () => {
 		await report();
