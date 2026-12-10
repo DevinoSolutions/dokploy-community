@@ -16,6 +16,13 @@ vi.mock("@dokploy/server", () => ({
 vi.mock("@/server/wss/authorize", () => ({
 	canAccessDockerOverWss: vi.fn(async () => true),
 }));
+// The ownership check (covered in resolve-container.test.ts) looks the member
+// up in the database; here the throwaway container is the target as named.
+vi.mock("@/server/wss/resolve-container", () => ({
+	resolveDockerTarget: vi.fn(
+		async ({ reference }: { reference: string }) => reference,
+	),
+}));
 
 const { setupDockerContainerLogsWebSocketServer } = await import(
 	"@/server/wss/docker-container-logs"
