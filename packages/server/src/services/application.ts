@@ -79,6 +79,7 @@ import {
 	isDeploymentCancelledError,
 	isDeploymentStillRunning,
 	markDeploymentDoneUnlessCancelled,
+	markServingHostDeploy,
 	runRemoteBuildScript,
 	runServingHostScript,
 	statusAfterCancelledDeploy,
@@ -423,6 +424,8 @@ export const deployApplication = async ({
 
 	const stagedBuildFiles: string[] = [];
 	const cancelAware = cancelAwareOf(deployment, application, buildPolicy);
+	// "Kill build" finds this deploy whatever step it is in, not only its pull.
+	const unmarkServingHostDeploy = markServingHostDeploy(cancelAware);
 	try {
 		// A row can still hold a registry or provider of another organization.
 		await assertDeployReferencesInOrganization(application);
@@ -585,6 +588,8 @@ export const deployApplication = async ({
 			});
 		}
 	} catch (error) {
+		// From here on the deploy only reports how it ended.
+		unmarkServingHostDeploy();
 		void removeStagedFiles(serverId, stagedBuildFiles);
 		const cancelled = await settleCancelledApplicationDeploy(
 			applicationId,
@@ -646,6 +651,7 @@ export const deployApplication = async ({
 
 		throw error;
 	} finally {
+		unmarkServingHostDeploy();
 		// Only extract commit info for non-docker sources
 		if (application.sourceType !== "docker") {
 			const commitInfo = await getGitCommitInfo({
@@ -741,6 +747,8 @@ export const rebuildApplication = async ({
 
 	const stagedBuildFiles: string[] = [];
 	const cancelAware = cancelAwareOf(deployment, application, buildPolicy);
+	// "Kill build" finds this deploy whatever step it is in, not only its pull.
+	const unmarkServingHostDeploy = markServingHostDeploy(cancelAware);
 	try {
 		// A row can still hold a registry or provider of another organization.
 		await assertDeployReferencesInOrganization(application);
@@ -870,6 +878,8 @@ export const rebuildApplication = async ({
 			});
 		}
 	} catch (error) {
+		// From here on the deploy only reports how it ended.
+		unmarkServingHostDeploy();
 		void removeStagedFiles(serverId, stagedBuildFiles);
 		const cancelled = await settleCancelledApplicationDeploy(
 			applicationId,
@@ -892,6 +902,8 @@ export const rebuildApplication = async ({
 		await recordVaultFailureReason(deployment.deploymentId, error);
 		await updateApplicationStatus(applicationId, "error");
 		throw error;
+	} finally {
+		unmarkServingHostDeploy();
 	}
 
 	return true;

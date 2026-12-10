@@ -100,6 +100,14 @@ export const getServingHostPullKey = (deploymentId: string) =>
 	`${deploymentId}.pull`;
 
 /**
+ * Marks a prebuilt-image deploy on the serving host for as long as the deploy
+ * runs in this process, not only while its pull does (see `markServingHostDeploy`
+ * in deployment-cancel.ts). Never a pid file: nothing is signalled by this key.
+ */
+export const getServingHostDeployKey = (deploymentId: string) =>
+	`${deploymentId}.serving-host-deploy`;
+
+/**
  * `onRemoteHost` follows the path layout of the serving host: false when that
  * is the Dokploy host itself (an application without a server).
  */

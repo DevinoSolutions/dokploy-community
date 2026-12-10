@@ -6,11 +6,13 @@ import {
 } from "@dokploy/server/services/application";
 import * as deploymentService from "@dokploy/server/services/deployment";
 import * as builders from "@dokploy/server/utils/builders";
+import { getServingHostDeployKey } from "@dokploy/server/utils/builders/remote-build-cancel";
 import * as hooks from "@dokploy/server/utils/docker/hooks";
 import * as dockerUtils from "@dokploy/server/utils/docker/utils";
 import * as notifications from "@dokploy/server/utils/notifications/build-error";
 import * as successNotifications from "@dokploy/server/utils/notifications/build-success";
 import * as execProcess from "@dokploy/server/utils/process/execAsync";
+import { hasRunningRemoteBuild } from "@dokploy/server/utils/process/remote-build-registry";
 import * as dockerProvider from "@dokploy/server/utils/providers/docker";
 import * as gitProvider from "@dokploy/server/utils/providers/git";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -396,6 +398,33 @@ describe.each([
 			expect(builders.mechanizeDockerContainer).not.toHaveBeenCalled();
 		});
 
+		// "Kill build" finds the deploy by this mark once the pull has ended (see
+		// markServingHostDeploy): it has to be there for the pre-deploy hook, and
+		// gone once the deploy is over, whichever way it ends.
+		it("stays findable by Kill build past its pull, until it ends", async () => {
+			const key = getServingHostDeployKey("deployment-id");
+			const seen: boolean[] = [];
+			vi.mocked(hooks.runDeployHook).mockImplementation((async () => {
+				seen.push(hasRunningRemoteBuild(key));
+			}) as any);
+
+			await run(args);
+
+			expect(seen).toEqual([true]);
+			expect(hasRunningRemoteBuild(key)).toBe(false);
+		});
+
+		it("drops that mark when the deploy fails", async () => {
+			const key = getServingHostDeployKey("deployment-id");
+			vi.mocked(builders.mechanizeDockerContainer).mockRejectedValue(
+				new Error("service update failed"),
+			);
+
+			await run(args).catch(() => {});
+
+			expect(hasRunningRemoteBuild(key)).toBe(false);
+		});
+
 		it("a cancel that lands during the container swap stays cancelled instead of being overwritten by done", async () => {
 			const allSets: Array<Record<string, unknown>> = [];
 			const doneWrites: Array<Record<string, unknown>> = [];
@@ -486,6 +515,13 @@ describe.each([
 				buildServerId: BUILD_SERVER,
 			} as any);
 
+			const seen: boolean[] = [];
+			vi.mocked(hooks.runDeployHook).mockImplementation((async () => {
+				seen.push(
+					hasRunningRemoteBuild(getServingHostDeployKey("deployment-id")),
+				);
+			}) as any);
+
 			await run(args);
 
 			expect(execProcess.execAsyncRemote).toHaveBeenCalledWith(
@@ -500,6 +536,8 @@ describe.each([
 				},
 			);
 			expect(execProcess.execAsyncCancelable).not.toHaveBeenCalled();
+			// Its row records the build server: the cancel finds it by that.
+			expect(seen).toEqual([false]);
 		});
 
 		it("an application that pushes a rollback image runs on the build server, not as a serving-host pull", async () => {

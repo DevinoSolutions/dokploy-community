@@ -13,6 +13,7 @@ import {
 	getReleaseCancelKey,
 	getReleaseCancelTarget,
 	getRemoteBuildCancelTarget,
+	getServingHostDeployKey,
 	getServingHostPullCancelTarget,
 	getServingHostPullKey,
 	parseKillResult,
@@ -34,6 +35,7 @@ import {
 	beginReleaseCancel,
 	discardReleaseCancel,
 	hasRunningRemoteBuild,
+	registerRemoteBuild,
 	takeReleaseCancel,
 } from "@dokploy/server/utils/process/remote-build-registry";
 import { TRPCError } from "@trpc/server";
@@ -425,6 +427,35 @@ export const runServingHostScript = async (
 		throw await toCancelledErrorIfCancelled(deploymentId, error);
 	}
 };
+
+/**
+ * Marks a prebuilt-image deploy that runs cancel-aware on its serving host
+ * (`cancelableOnServingHost`) for as long as it runs in this process; returns
+ * the function that removes the mark (safe to call more than once). Its row
+ * records no build server, so without the mark "Kill build" only found it while
+ * the pull was running: once the pull had ended (a long pre-deploy hook) it
+ * claimed nothing and the deploy went on to replace the container. With the mark
+ * the cancel claims the row whatever step the deploy is in, and the deploy stops
+ * at its next check, as a build-server deploy does. Like the pull key, it is set
+ * by the deploy path alone, so it proves what the row would not say.
+ */
+export const markServingHostDeploy = (
+	deployment: CancelAwareDeployment,
+): (() => void) =>
+	deployment.cancelableOnServingHost && !deployment.buildServerId
+		? registerRemoteBuild(
+				getServingHostDeployKey(deployment.deploymentId),
+				() => {},
+			)
+		: () => {};
+
+/**
+ * True while a prebuilt-image deploy of this deployment runs on its serving host
+ * in this process (`markServingHostDeploy`), or its pull does.
+ */
+const isServingHostDeployRunning = (deploymentId: string) =>
+	hasRunningRemoteBuild(getServingHostPullKey(deploymentId)) ||
+	hasRunningRemoteBuild(getServingHostDeployKey(deploymentId));
 
 /**
  * After the build script ended, a cancel-aware deployment (a build-server build,
@@ -1119,15 +1150,16 @@ export const cancelBuildServerDeploymentsForService = async (
 			}
 		}
 		// A prebuilt image pulled on the serving host records no build server on its
-		// row: its pull is stopped there, by deployment (see `runServingHostScript`).
-		// Only a deployment whose pull is running in this process: the pull key is
-		// registered by that path alone, so it proves what the application's own row
-		// would say, and a change of that row mid-deploy cannot hide a running pull.
-		// Any other deployment of the service keeps the paths it had.
+		// row: its pull is stopped there, by deployment (see `runServingHostScript`),
+		// and a deploy past its pull (a pre-deploy hook) stops at its next check.
+		// Only a deployment whose deploy is running in this process: its marks are
+		// registered by that path alone (`markServingHostDeploy`), so they prove
+		// what the application's own row would say, and a change of that row
+		// mid-deploy cannot hide a running deploy. Any other deployment of the
+		// service keeps the paths it had.
 		const onServingHost = running.filter(
 			(row) =>
-				!row.buildServerId &&
-				hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId)),
+				!row.buildServerId && isServingHostDeployRunning(row.deploymentId),
 		);
 		for (const row of onServingHost) {
 			const outcome = await cancelBuildServerDeployment({
@@ -1406,13 +1438,14 @@ export const cancelBuildServerDeploymentById = async (
 	}
 	// A prebuilt image of an application with a build server records no build
 	// server on its row: its pull runs on the serving host (a preview is not that),
-	// and only a pull that is running in this process is stopped here: its key is
-	// registered by that path alone, so no look at the application is needed.
+	// and only a deploy that is running in this process is cancelled here (its
+	// pull signalled if it is running): its keys are registered by that path
+	// alone, so no look at the application is needed.
 	if (
 		row.applicationId &&
 		!row.buildServerId &&
 		!row.previewDeploymentId &&
-		hasRunningRemoteBuild(getServingHostPullKey(row.deploymentId))
+		isServingHostDeployRunning(row.deploymentId)
 	) {
 		return cancelBuildServerDeployment({
 			deploymentId: row.deploymentId,
