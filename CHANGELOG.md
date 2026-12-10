@@ -2,6 +2,53 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
+### New in v0.31.4-community.5
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.4. An image-only rollback to v0.31.4-community.4 keeps working.
+
+**Fixed.**
+
+- A stack whose Environment uses a secret-manager (vault) reference could not be switched to a raw compose or deployed by the GitHub Actions workflow: saving the compose file was refused with "Compose volume check failed ... the env file it comes from cannot be read" for any variable in a host path, even a plain one such as `env_file: ${NAME:-.env.compose}`. Saving now treats only values that depend on the vault as unknown. A host path that depends on a vault value is still refused at save time, and the deploy-time check on the resolved values is unchanged as the gate (#667, T-26187).
+- The `${VAR:+alt}` and `${VAR+alt}` forms on a variable whose value cannot be resolved (a vault value, a reference to a later line, `${X:?}`) are now refused in host paths and volume names; before, they were accepted on the alternative text. A compose that uses one of those forms on such a variable in a bind source, env_file, build path or volume name is now refused at save and at deploy (#667).
+
+### New in v0.31.4-community.4
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.3. An image-only rollback to v0.31.4-community.3 keeps working.
+
+**Fixed.**
+
+- Kill build now stops a hung image pull of a prebuilt-image application on its serving host. It signals only that deployment's own pull process. The button is shown for GitHub Actions application services that have a build server, and it now says when nothing was running to stop (#665, T-25543).
+- A cancelled or failed pull from GitHub's registry no longer leaves its temporary Docker config directory behind (#665).
+
+### New in v0.31.4-community.3
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.2. An image-only rollback to v0.31.4-community.2 keeps working.
+
+**Security.**
+
+- `dompurify` is updated to 3.5.1 (GHSA-hrxw-jjj6-2g2j).
+
+**Changed.**
+
+- Applications that deploy a prebuilt image now deploy and log on the server that runs them, not on the build server. The image pull signs in with the application's build registry when that registry matches the image, and the message for a refused deploy no longer depends on the build server. Kill build does not stop the image pull for these applications, the same as for image applications without a build server.
+- The telemetry `serverStatus` call is limited to the local host.
+- `user.getBackups` returns only the columns it needs.
+
+### New in v0.31.4-community.2
+
+Upgrade notes: no database migration and nothing to configure. This release includes everything in v0.31.4-community.1. An image-only rollback to v0.31.4-community.1 keeps working.
+
+**Security.**
+
+- Domain entrypoint, certificate resolver and middleware names are now validated on every path (create, update, project import and compose template import). This closes a Traefik label injection through crafted templates. Template domains only take service, port, path and host.
+- Dependency updates clear one critical and two high advisories (cross-spawn, ws, minimatch), plus moderate ones in glob and fast-xml-parser.
+- File mount writes are safe against symlink swaps in parent directories. On servers with busybox tools, a replaced mount file keeps its owner and mode, and the deploy log tells you to recreate the container.
+
+**Changed.**
+
+- Project import now warns when Cloudflare or DoDomain bindings were dropped, and rejects malformed bundles cleanly.
+- An API key that used up its quota now gets 429 with `Retry-After`. Keys without a refill still get 401.
+
 ### New in v0.31.4-community.1
 
 Upgrade notes: this release includes everything in v0.31.0-community.9 and merges upstream Dokploy v0.31.4. It runs two additive database migrations, 0237 (upstream v0.31.4 schema) and 0238 (fork schema catch-up v4), and needs nothing to configure. Behaviour changes are listed under Changed. Traefik stays on 3.7.16.

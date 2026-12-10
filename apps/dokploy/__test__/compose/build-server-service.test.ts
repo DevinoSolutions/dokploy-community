@@ -355,9 +355,15 @@ describe("prepareComposeBuildServerDeploy", () => {
 
 		const commands = callsOn("build-1").map((call) => call[1] as string);
 		// (path separators are normalized so the test also runs on Windows)
-		const mountIndex = commands.findIndex((c) =>
-			c.replace(/\\/g, "/").includes("/my-app/files/prod.env"),
-		);
+		// The file is written by the guarded function: files directory, staged
+		// file, directory below it (none) and the file name are separate words.
+		const mountIndex = commands.findIndex((c) => {
+			const normalized = c.replace(/\\/g, "/");
+			return (
+				/__mount_put '?\S*\/my-app\/files'? /.test(normalized) &&
+				normalized.includes(" '' prod.env ")
+			);
+		});
 		const configIndex = commands.findIndex((c) =>
 			c.includes("config --format json"),
 		);

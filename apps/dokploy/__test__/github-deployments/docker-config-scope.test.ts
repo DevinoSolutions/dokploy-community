@@ -76,7 +76,7 @@ describe("application pull", () => {
 		expect(command.split(rm)).toHaveLength(3);
 		const pull = command.indexOf(" pull ");
 		const failedBranch = command.indexOf("Pulling image failed");
-		const exit = command.indexOf("exit 1");
+		const exit = command.indexOf("exit 1;");
 		// failure branch: removal sits between the message and the exit.
 		expect(command.indexOf(rm, failedBranch)).toBeGreaterThan(failedBranch);
 		expect(command.indexOf(rm, failedBranch)).toBeLessThan(exit);

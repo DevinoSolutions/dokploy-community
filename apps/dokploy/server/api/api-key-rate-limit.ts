@@ -8,6 +8,8 @@ const API_KEY_RATE_LIMITED_CODE = "RATE_LIMITED";
 
 export interface ApiKeyRateLimitInfo {
 	retryAfterSeconds: number;
+	/** "usage": the key's usage quota is spent (it refills), not a rate limit. */
+	reason?: "usage";
 	/** First 8 characters of the key id; never the key value. */
 	keyIdPrefix?: string;
 }
@@ -25,8 +27,13 @@ export const logApiKeyRateLimited = (
 	);
 };
 
-export const apiKeyRateLimitedMessage = (retryAfterSeconds: number) =>
-	`Rate limit exceeded for this API key. Retry in ${retryAfterSeconds}s.`;
+export const apiKeyRateLimitedMessage = (
+	retryAfterSeconds: number,
+	reason?: "usage",
+) =>
+	reason === "usage"
+		? `The usage quota of this API key is spent. It refills in ${retryAfterSeconds}s.`
+		: `Rate limit exceeded for this API key. Retry in ${retryAfterSeconds}s.`;
 
 /** Sets `Retry-After`; skips transports without HTTP headers (websocket). */
 export const setRetryAfter = (res: unknown, retryAfterSeconds: number) => {
@@ -52,7 +59,7 @@ export const respondApiKeyRateLimited = (
 	res.end(
 		JSON.stringify({
 			code: API_KEY_RATE_LIMITED_CODE,
-			message: apiKeyRateLimitedMessage(info.retryAfterSeconds),
+			message: apiKeyRateLimitedMessage(info.retryAfterSeconds, info.reason),
 		}),
 	);
 };

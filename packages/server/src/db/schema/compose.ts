@@ -7,6 +7,7 @@ import {
 	composeRollingReplaceSchema,
 } from "@dokploy/server/db/validations/compose-rolling";
 import { deployPriorityInput } from "@dokploy/server/db/validations/deploy-priority";
+import { domainCertResolver } from "@dokploy/server/db/validations/domain";
 import { composePathSchema } from "@dokploy/server/utils/compose-path";
 import { VALID_BRANCH_REGEX } from "@dokploy/server/utils/git-branch-validation";
 import {
@@ -339,7 +340,7 @@ const createSchema = createInsertSchema(compose, {
 		.refine(isValidPreviewWildcard, { message: PREVIEW_WILDCARD_GUIDANCE })
 		.optional(),
 	previewCertificateType: z.enum(["letsencrypt", "none", "custom"]).optional(),
-	previewCustomCertResolver: z.string().optional(),
+	previewCustomCertResolver: domainCertResolver.optional(),
 	icon: z
 		.string()
 		.max(2 * 1024 * 1024, "Icon must be less than 2MB")

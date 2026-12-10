@@ -6,6 +6,7 @@ import {
 	type VaultProviderConfig,
 	vaultProvider,
 } from "@dokploy/server/db/schema";
+import { encryptValue } from "@dokploy/server/lib/encryption";
 import { getVaultClient } from "@dokploy/server/utils/vault";
 import { TRPCError } from "@trpc/server";
 import { eq } from "drizzle-orm";
@@ -25,6 +26,7 @@ const SENSITIVE_FIELDS: Record<VaultProviderConfig["providerType"], string[]> =
 		azure: ["clientSecret"],
 		scaleway: ["secretKey"],
 		phase: ["token"],
+		resync: ["token"],
 	};
 
 export const maskVaultProviderConfig = (
@@ -79,6 +81,58 @@ export const mergeVaultProviderConfig = (
 	return merged as VaultProviderConfig;
 };
 
+// Providers whose secret fields are stored encrypted (lib/encryption, the
+// key behind encryptedText). Their client decrypts a field right before it
+// uses it (utils/vault/resync.ts plainToken); nothing else does. The other
+// providers keep upstream's plaintext jsonb until they are moved here too.
+const ENCRYPTED_AT_REST = new Set<VaultProviderConfig["providerType"]>([
+	"resync",
+]);
+
+/** The config as it is written to vault_provider.config. */
+export const sealVaultProviderConfig = (
+	config: VaultProviderConfig,
+): VaultProviderConfig => {
+	if (!ENCRYPTED_AT_REST.has(config.providerType)) {
+		return config;
+	}
+	const sealed: Record<string, unknown> = { ...config };
+	for (const field of SENSITIVE_FIELDS[config.providerType]) {
+		const value = sealed[field];
+		if (typeof value === "string" && value) {
+			// encryptValue leaves an already-sealed value (a restored mask) as is.
+			sealed[field] = encryptValue(value);
+		}
+	}
+	return sealed as VaultProviderConfig;
+};
+
+/**
+ * Asks the provider whether it accepts the credential, before it is saved.
+ * Only providers with inspectCredential check anything (Resync: a server
+ * token, exactly one server policy); the answer is the expiry to store.
+ */
+export const inspectVaultProviderCredential = async (
+	config: VaultProviderConfig,
+): Promise<string | null> => {
+	const client = getVaultClient(config.providerType);
+	if (!client.inspectCredential) {
+		return null;
+	}
+	try {
+		const { expiresAt } = await client.inspectCredential(config);
+		return expiresAt ? expiresAt.toISOString() : null;
+	} catch (error) {
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message:
+				error instanceof Error
+					? error.message
+					: "The vault provider refused the credential",
+		});
+	}
+};
+
 const isUniqueNameViolation = (error: unknown) =>
 	error instanceof Error &&
 	error.message.includes("vault_provider_org_name_idx");
@@ -121,15 +175,19 @@ export const createVaultProvider = async (
 	organizationId: string,
 ) => {
 	await validateAssignments(input.assignments, organizationId);
+	const credentialExpiresAt = await inspectVaultProviderCredential(
+		input.config,
+	);
 	try {
 		const newProvider = await db
 			.insert(vaultProvider)
 			.values({
 				name: input.name,
 				providerType: input.config.providerType,
-				config: input.config,
+				config: sealVaultProviderConfig(input.config),
 				assignments: input.assignments,
 				organizationId,
+				credentialExpiresAt,
 			})
 			.returning()
 			.then((value) => value[0]);
@@ -197,6 +255,8 @@ export const updateVaultProvider = async (
 	const existing = await findVaultProviderById(vaultProviderId);
 	const mergedConfig = mergeVaultProviderConfig(config, existing.config);
 	await validateAssignments(assignments, existing.organizationId);
+	const credentialExpiresAt =
+		await inspectVaultProviderCredential(mergedConfig);
 
 	try {
 		const updated = await db
@@ -204,8 +264,9 @@ export const updateVaultProvider = async (
 			.set({
 				name,
 				providerType: mergedConfig.providerType,
-				config: mergedConfig,
+				config: sealVaultProviderConfig(mergedConfig),
 				assignments,
+				credentialExpiresAt,
 			})
 			.where(eq(vaultProvider.vaultProviderId, vaultProviderId))
 			.returning()

@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	isRootOrganization: vi.fn(),
 	applyVectorAgentSelection: vi.fn(),
+	getVectorAgentTargets: vi.fn(),
 }));
 
 vi.mock("@dokploy/server", () => ({
@@ -85,6 +86,22 @@ describe("the Vector agent on the Dokploy host belongs to the organization that 
 			installed: false,
 		});
 		expect(mocks.applyVectorAgentSelection).toHaveBeenCalledTimes(2);
+	});
+
+	it("serverStatus asks for the Dokploy host's target only for the organization that owns the instance", async () => {
+		mocks.getVectorAgentTargets.mockResolvedValue([]);
+
+		await callerIn(ROOT).serverStatus();
+		expect(mocks.getVectorAgentTargets).toHaveBeenLastCalledWith(
+			{ userId: "user-1", activeOrganizationId: ROOT },
+			true,
+		);
+
+		await callerIn(OTHER).serverStatus();
+		expect(mocks.getVectorAgentTargets).toHaveBeenLastCalledWith(
+			{ userId: "user-1", activeOrganizationId: OTHER },
+			false,
+		);
 	});
 
 	it("leaves a remote server to applyVectorAgentSelection's own organization check", async () => {

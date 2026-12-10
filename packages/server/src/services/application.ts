@@ -57,6 +57,7 @@ import {
 	runBuildPolicyPreBuildGate,
 	toBuildPolicyUnit,
 } from "./build-policy/apply";
+import { deploysOnServingHost, resolveDeployHost } from "./deploy-host";
 import {
 	createDeployment,
 	createDeploymentPreview,
@@ -70,13 +71,16 @@ import {
 	assertBuildNotCancelled,
 	CANCELLED_THEN_FAILED_NOTE,
 	CANCELLED_TOO_LATE_NOTE,
+	type CancelAwareDeployment,
 	DeploymentCancelledError,
 	getDeploymentWallLimitMinutes,
+	isCancelAwareDeployment,
 	isDeploymentCancelled,
 	isDeploymentCancelledError,
 	isDeploymentStillRunning,
 	markDeploymentDoneUnlessCancelled,
 	runRemoteBuildScript,
+	runServingHostScript,
 	statusAfterCancelledDeploy,
 } from "./deployment-cancel";
 import {
@@ -256,15 +260,33 @@ export const updateApplicationStatus = async (
  */
 const settleCancelledApplicationDeploy = async (
 	applicationId: string,
-	deployment: { deploymentId: string; buildServerId?: string | null },
+	deployment: CancelAwareDeployment,
 	error: unknown,
 ) => {
-	if (!deployment.buildServerId) return null;
+	if (!isCancelAwareDeployment(deployment)) return null;
 	if (!isDeploymentCancelledError(error)) return null;
 	const settledStatus = await statusAfterCancelledDeploy({ applicationId });
 	await updateApplicationStatus(applicationId, settledStatus);
 	return new DeploymentCancelledError(undefined, { settledStatus });
 };
+
+/**
+ * What the deploy flow checks a cancel with. A prebuilt image of an application
+ * that has a build server is pulled on its serving host (T-25329), where its
+ * deployment records no build server; its pull runs under a pid file so "Kill
+ * build" stops exactly it (T-25543, `runServingHostScript`).
+ */
+const cancelAwareOf = (
+	deployment: { deploymentId: string; buildServerId?: string | null },
+	application: Parameters<typeof deploysOnServingHost>[0],
+	buildPolicy: Parameters<typeof deploysOnServingHost>[1],
+): CancelAwareDeployment => ({
+	deploymentId: deployment.deploymentId,
+	buildServerId: deployment.buildServerId,
+	cancelableOnServingHost:
+		!!application.buildServerId &&
+		deploysOnServingHost(application, buildPolicy),
+});
 
 /** What the progress lines of the build step call it (T-11843). */
 const APPLICATION_BUILD_STEP_LABEL =
@@ -354,10 +376,8 @@ export const deployApplication = async ({
 		});
 		throw error;
 	}
-	const serverId =
-		buildPolicy.buildServerId ||
-		application.buildServerId ||
-		application.serverId;
+	// A prebuilt-image application runs on its serving host (T-25329).
+	const serverId = resolveDeployHost(application, buildPolicy);
 	// <<< build-policy hook 1/4
 	const applicationEntity = {
 		...application,
@@ -388,6 +408,7 @@ export const deployApplication = async ({
 			// build-policy hook: create the log on the host that will build.
 			{
 				buildServerId: buildPolicy.buildServerId,
+				logOnServingHost: deploysOnServingHost(application, buildPolicy),
 				...resolveDeploymentBuildOrigin({
 					requestedOrigin: buildOrigin,
 					requestedRunUrl: buildRunUrl,
@@ -401,6 +422,7 @@ export const deployApplication = async ({
 		));
 
 	const stagedBuildFiles: string[] = [];
+	const cancelAware = cancelAwareOf(deployment, application, buildPolicy);
 	try {
 		// A row can still hold a registry or provider of another organization.
 		await assertDeployReferencesInOrganization(application);
@@ -463,14 +485,16 @@ export const deployApplication = async ({
 			{ serverId, logPath: deployment.logPath },
 			deployment.deploymentId,
 			async () => {
-				if (serverId) {
+				if (cancelAware.cancelableOnServingHost) {
+					await runServingHostScript(serverId, commandWithLog, deployment);
+				} else if (serverId) {
 					await runRemoteBuildScript(serverId, commandWithLog, deployment);
 				} else {
 					await execAsync(commandWithLog);
 				}
 			},
 		);
-		await assertBuildNotCancelled(deployment);
+		await assertBuildNotCancelled(cancelAware);
 
 		// >>> build-policy hook 3/4: gate on required checks, then pin the deploy
 		// to the digest that was just published. Identity when not enforcing.
@@ -491,7 +515,7 @@ export const deployApplication = async ({
 		// on the deploy host. `serverId` above is `buildServerId || serverId` —
 		// using it here would target the build server, where the container is
 		// absent (pre would silently no-op, post would throw).
-		await assertBuildNotCancelled(deployment);
+		await assertBuildNotCancelled(cancelAware);
 		await runDeployHook({
 			kind: "pre",
 			appName: application.appName,
@@ -505,7 +529,7 @@ export const deployApplication = async ({
 		// digest when a remote build was enforced. See hook 3/4 above.
 		// The pre-deploy hook can take a while: a cancel meanwhile must stop the
 		// container from being replaced.
-		await assertBuildNotCancelled(deployment);
+		await assertBuildNotCancelled(cancelAware);
 		await mechanizeDockerContainer(deployTarget);
 
 		const stability = await waitForSwarmServiceStable(application.appName, {
@@ -533,7 +557,7 @@ export const deployApplication = async ({
 		// honoured (the release is already running); it stays recorded as
 		// cancelled instead of being overwritten by "done".
 		let finished = true;
-		if (deployment.buildServerId) {
+		if (isCancelAwareDeployment(cancelAware)) {
 			finished = await markDeploymentDoneUnlessCancelled(
 				deployment.deploymentId,
 			);
@@ -544,7 +568,7 @@ export const deployApplication = async ({
 
 		if (!finished) {
 			await appendLogLine(
-				deployment.buildServerId,
+				deployment.buildServerId || deployment.serverId,
 				deployment.logPath,
 				CANCELLED_TOO_LATE_NOTE,
 			);
@@ -564,7 +588,7 @@ export const deployApplication = async ({
 		void removeStagedFiles(serverId, stagedBuildFiles);
 		const cancelled = await settleCancelledApplicationDeploy(
 			applicationId,
-			deployment,
+			cancelAware,
 			error,
 		);
 		if (cancelled) throw cancelled;
@@ -573,7 +597,7 @@ export const deployApplication = async ({
 		// deployment ends as `error` (it did fail), not `cancelled`.
 		let cancelNote = "";
 		if (
-			deployment.buildServerId &&
+			isCancelAwareDeployment(cancelAware) &&
 			(await isDeploymentCancelled(deployment.deploymentId))
 		) {
 			cancelNote = `echo "\n${CANCELLED_THEN_FAILED_NOTE}" >> ${deployment.logPath};`;
@@ -674,10 +698,8 @@ export const rebuildApplication = async ({
 		});
 		throw error;
 	}
-	const serverId =
-		buildPolicy.buildServerId ||
-		application.buildServerId ||
-		application.serverId;
+	// A prebuilt-image application runs on its serving host (T-25329).
+	const serverId = resolveDeployHost(application, buildPolicy);
 	// <<< build-policy hook 1/4
 	const buildLink = `${await getDokployUrl()}/dashboard/project/${application.environment.projectId}/environment/${application.environmentId}/services/application/${application.applicationId}?tab=deployments`;
 
@@ -704,6 +726,7 @@ export const rebuildApplication = async ({
 			// build-policy hook: create the log on the host that will build.
 			{
 				buildServerId: buildPolicy.buildServerId,
+				logOnServingHost: deploysOnServingHost(application, buildPolicy),
 				...resolveDeploymentBuildOrigin({
 					requestedOrigin: buildOrigin,
 					requestedRunUrl: buildRunUrl,
@@ -717,6 +740,7 @@ export const rebuildApplication = async ({
 		));
 
 	const stagedBuildFiles: string[] = [];
+	const cancelAware = cancelAwareOf(deployment, application, buildPolicy);
 	try {
 		// A row can still hold a registry or provider of another organization.
 		await assertDeployReferencesInOrganization(application);
@@ -750,14 +774,16 @@ export const rebuildApplication = async ({
 			{ serverId, logPath: deployment.logPath },
 			deployment.deploymentId,
 			async () => {
-				if (serverId) {
+				if (cancelAware.cancelableOnServingHost) {
+					await runServingHostScript(serverId, commandWithLog, deployment);
+				} else if (serverId) {
 					await runRemoteBuildScript(serverId, commandWithLog, deployment);
 				} else {
 					await execAsync(commandWithLog);
 				}
 			},
 		);
-		await assertBuildNotCancelled(deployment);
+		await assertBuildNotCancelled(cancelAware);
 
 		// >>> build-policy hook 3/4 (rebuild)
 		const deployTarget = await prepareBuildPolicyDeploy({
@@ -775,7 +801,7 @@ export const rebuildApplication = async ({
 
 		// See deployApplication: hooks must target the deploy host
 		// (`application.serverId`), never the build server.
-		await assertBuildNotCancelled(deployment);
+		await assertBuildNotCancelled(cancelAware);
 		await runDeployHook({
 			kind: "pre",
 			appName: application.appName,
@@ -788,7 +814,7 @@ export const rebuildApplication = async ({
 		// build-policy hook 4/4 (rebuild): see hook 3/4 above.
 		// The pre-deploy hook can take a while: a cancel meanwhile must stop the
 		// container from being replaced.
-		await assertBuildNotCancelled(deployment);
+		await assertBuildNotCancelled(cancelAware);
 		await mechanizeDockerContainer(deployTarget);
 
 		const stability = await waitForSwarmServiceStable(application.appName, {
@@ -816,7 +842,7 @@ export const rebuildApplication = async ({
 		// honoured (the release is already running); it stays recorded as
 		// cancelled instead of being overwritten by "done".
 		let finished = true;
-		if (deployment.buildServerId) {
+		if (isCancelAwareDeployment(cancelAware)) {
 			finished = await markDeploymentDoneUnlessCancelled(
 				deployment.deploymentId,
 			);
@@ -827,7 +853,7 @@ export const rebuildApplication = async ({
 
 		if (!finished) {
 			await appendLogLine(
-				deployment.buildServerId,
+				deployment.buildServerId || deployment.serverId,
 				deployment.logPath,
 				CANCELLED_TOO_LATE_NOTE,
 			);
@@ -847,7 +873,7 @@ export const rebuildApplication = async ({
 		void removeStagedFiles(serverId, stagedBuildFiles);
 		const cancelled = await settleCancelledApplicationDeploy(
 			applicationId,
-			deployment,
+			cancelAware,
 			error,
 		);
 		if (cancelled) throw cancelled;
@@ -856,7 +882,7 @@ export const rebuildApplication = async ({
 		// deployment ends as `error` (it did fail), not `cancelled`.
 		let cancelNote = "";
 		if (
-			deployment.buildServerId &&
+			isCancelAwareDeployment(cancelAware) &&
 			(await isDeploymentCancelled(deployment.deploymentId))
 		) {
 			cancelNote = `echo "\n${CANCELLED_THEN_FAILED_NOTE}" >> ${deployment.logPath};`;

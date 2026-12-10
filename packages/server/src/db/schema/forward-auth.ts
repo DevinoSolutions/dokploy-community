@@ -2,6 +2,7 @@ import { relations } from "drizzle-orm";
 import { boolean, pgTable, text } from "drizzle-orm/pg-core";
 import { nanoid } from "nanoid";
 import { z } from "zod";
+import { domainCertResolver } from "../validations/domain";
 import { server } from "./server";
 import { certificateType } from "./shared";
 import { ssoProvider } from "./sso";
@@ -66,7 +67,7 @@ export const apiSetForwardAuthSettings = z.object({
 	certificateType: z
 		.enum(["none", "letsencrypt", "custom"])
 		.default("letsencrypt"),
-	customCertResolver: z.string().optional(),
+	customCertResolver: domainCertResolver.optional(),
 });
 
 export const apiSetPreviewForwardAuth = z.object({

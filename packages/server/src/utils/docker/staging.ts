@@ -201,6 +201,10 @@ export const removeStagedFiles = async (
  * e.g. `mkdir -p <dir>`. It runs inside the guarded group: under `set -e` a
  * failing `mkdir` outside of it would end the script with the staged file
  * still on disk.
+ *
+ * `write` replaces the copy itself (`cat <staged> > <destination>`) with a
+ * command the caller built, e.g. a subshell that `cd`s into the verified
+ * directory first. It must succeed only when the file was written.
  */
 export const getInstallStagedFileCommand = ({
 	staged,
@@ -209,6 +213,7 @@ export const getInstallStagedFileCommand = ({
 	alsoRemove = [],
 	prepare,
 	atomicIn,
+	write: customWrite,
 }: {
 	staged: string;
 	destination: string;
@@ -221,14 +226,17 @@ export const getInstallStagedFileCommand = ({
 	 * place, so a link swapped in meanwhile is not followed (T-7857).
 	 */
 	atomicIn?: string;
+	write?: string;
 }) => {
 	const qStaged = quote([staged]);
 	const qDestination = quote([destination]);
 	const extra = alsoRemove.map((path) => ` ${quote([path])}`).join("");
 	const before = prepare ? `${prepare} && ` : "";
-	const write = atomicIn
-		? `__dokploy_put ${qStaged} ${qDestination} ${quote([atomicIn])}`
-		: `cat ${qStaged} > ${qDestination}`;
+	const write = customWrite
+		? customWrite
+		: atomicIn
+			? `__dokploy_put ${qStaged} ${qDestination} ${quote([atomicIn])}`
+			: `cat ${qStaged} > ${qDestination}`;
 	const definition = atomicIn
 		? `${ATOMIC_PUT_FUNCTION}
 `

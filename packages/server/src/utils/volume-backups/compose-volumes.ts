@@ -79,6 +79,10 @@ export const interpolateComposeValue = (
 			const current = Object.hasOwn(env, key) ? env[key] : undefined;
 			const isSet = current !== undefined;
 			const isNonEmpty = isSet && current !== "";
+			// A value that could not be resolved may be empty or not: the
+			// alternative of `${VAR:+alt}` / `${VAR+alt}` cannot be told either.
+			const isUnresolved =
+				isSet && (current as string).includes(UNRESOLVED_VARIABLE_VALUE);
 			switch (operator) {
 				case undefined:
 					return current ?? "";
@@ -87,8 +91,14 @@ export const interpolateComposeValue = (
 				case "-":
 					return isSet ? (current as string) : substitute(arg);
 				case ":+":
-					return isNonEmpty ? substitute(arg) : "";
 				case "+":
+					if (isUnresolved) {
+						unresolved = true;
+						return "";
+					}
+					if (operator === ":+") {
+						return isNonEmpty ? substitute(arg) : "";
+					}
 					return isSet ? substitute(arg) : "";
 				case ":?":
 					if (isNonEmpty) return current as string;
@@ -148,9 +158,12 @@ export const resolveEnvironmentReferences = (
 						case ":-":
 							return current ? current : expand(arg);
 						case ":+":
-							return current ? expand(arg) : "";
 						case "+":
-							return expand(arg);
+							// The alternative depends on a value that cannot be told.
+							if (current.includes(UNRESOLVED_VARIABLE_VALUE)) {
+								return UNRESOLVED_VARIABLE_VALUE;
+							}
+							return operator === "+" || current ? expand(arg) : "";
 						default:
 							return current;
 					}

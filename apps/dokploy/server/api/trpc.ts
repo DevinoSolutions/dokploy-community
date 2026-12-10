@@ -138,7 +138,10 @@ export const createTRPCContext = async (opts: CreateNextContextOptions) => {
 		setRetryAfter(opts.res, validation.retryAfterSeconds);
 		throw new TRPCError({
 			code: "TOO_MANY_REQUESTS",
-			message: apiKeyRateLimitedMessage(validation.retryAfterSeconds),
+			message: apiKeyRateLimitedMessage(
+				validation.retryAfterSeconds,
+				validation.reason,
+			),
 		});
 	}
 	return createTRPCContextFromAuth(opts, validation);

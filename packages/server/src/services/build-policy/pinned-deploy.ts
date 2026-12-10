@@ -12,6 +12,7 @@ import {
 import { getDokployUrl } from "../admin";
 import { findApplicationById, updateApplicationStatus } from "../application";
 import { resolveDeploymentBuildOrigin } from "../build-origin-shared";
+import { isPrebuiltImageApplication } from "../deploy-host";
 import {
 	createDeployment,
 	updateDeployment,
@@ -69,7 +70,15 @@ export const deployPinnedApplicationImage = async ({
 			title: titleLog,
 			description: descriptionLog,
 		},
-		resolveDeploymentBuildOrigin({ title: titleLog, inferred: "external" }),
+		{
+			...resolveDeploymentBuildOrigin({
+				title: titleLog,
+				inferred: "external",
+			}),
+			// A pinned image is pulled, never built or pushed: a prebuilt-image service logs
+			// on its serving host, so a build server that is down cannot fail it (T-25329).
+			logOnServingHost: isPrebuiltImageApplication(application),
+		},
 	);
 
 	const log = async (message: string) => {

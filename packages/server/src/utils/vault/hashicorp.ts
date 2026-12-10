@@ -3,7 +3,12 @@ import type { hashicorpVaultConfigSchema } from "@dokploy/server/db/schema";
 import type { z } from "zod";
 import { type VaultClient, vaultFetch } from "./types";
 
-type HashicorpConfig = z.infer<typeof hashicorpVaultConfigSchema>;
+type HashicorpConfig = z.infer<typeof hashicorpVaultConfigSchema> & {
+	// Set only by the Resync client (utils/vault/resync.ts), never parsed from
+	// a form: "manual" turns a redirect into an error status instead of
+	// following it with X-Vault-Token to whatever host it names.
+	redirect?: RequestRedirect;
+};
 
 const parseRef = (ref: string) => {
 	const separatorIndex = ref.lastIndexOf(":");
@@ -28,6 +33,11 @@ const buildHeaders = (config: HashicorpConfig) => {
 	return headers;
 };
 
+const requestInit = (config: HashicorpConfig): RequestInit => ({
+	headers: buildHeaders(config),
+	...(config.redirect ? { redirect: config.redirect } : {}),
+});
+
 const baseUrl = (config: HashicorpConfig) => trimTrailingSlashes(config.url);
 
 const encodePath = (path: string) =>
@@ -35,7 +45,7 @@ const encodePath = (path: string) =>
 
 const readSecret = async (config: HashicorpConfig, path: string) => {
 	const url = `${baseUrl(config)}/v1/${encodeURIComponent(config.mount)}/data/${encodePath(path)}`;
-	const response = await vaultFetch(url, { headers: buildHeaders(config) });
+	const response = await vaultFetch(url, requestInit(config));
 
 	if (!response.ok) {
 		throw new Error(
@@ -80,7 +90,7 @@ export const hashicorpClient: VaultClient<HashicorpConfig> = {
 	async testConnection(config) {
 		const response = await vaultFetch(
 			`${baseUrl(config)}/v1/auth/token/lookup-self`,
-			{ headers: buildHeaders(config) },
+			requestInit(config),
 		);
 		if (!response.ok) {
 			throw new Error(
@@ -99,7 +109,7 @@ export const hashicorpClient: VaultClient<HashicorpConfig> = {
 			const suffix = cleanPath ? `/${encodePath(cleanPath)}` : "";
 			const response = await vaultFetch(
 				`${baseUrl(config)}/v1/${encodeURIComponent(config.mount)}/metadata${suffix}?list=true`,
-				{ headers: buildHeaders(config) },
+				requestInit(config),
 			);
 			if (!response.ok) {
 				return [];

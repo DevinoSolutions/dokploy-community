@@ -75,7 +75,7 @@ describe("getVectorAgentTargets", () => {
 					: [],
 		);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("not-running");
 		expect(mocks.listTasks).toHaveBeenCalledTimes(2);
 	});
@@ -87,14 +87,14 @@ describe("getVectorAgentTargets", () => {
 		});
 		mocks.listTasks.mockResolvedValue([{ Status: { State: "running" } }]);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("running");
 	});
 
 	it("does not look at cAdvisor for a logs-only target", async () => {
 		mocks.listTasks.mockResolvedValue([{ Status: { State: "running" } }]);
 
-		await getVectorAgentTargets(session);
+		await getVectorAgentTargets(session, true);
 		expect(mocks.listTasks).toHaveBeenCalledTimes(1);
 	});
 
@@ -105,7 +105,7 @@ describe("getVectorAgentTargets", () => {
 		});
 		mocks.listTasks.mockResolvedValue([{ Status: { State: "running" } }]);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("running");
 		expect(mocks.listTasks).toHaveBeenCalledTimes(1);
 	});
@@ -113,7 +113,7 @@ describe("getVectorAgentTargets", () => {
 	it("reports running only when a task of the service is running", async () => {
 		mocks.listTasks.mockResolvedValue([{ Status: { State: "running" } }]);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("running");
 		expect(mocks.listTasks).toHaveBeenCalledWith({
 			filters: JSON.stringify({
@@ -126,7 +126,7 @@ describe("getVectorAgentTargets", () => {
 	it("reports not-running when the service has no running task", async () => {
 		mocks.listTasks.mockResolvedValue([{ Status: { State: "pending" } }]);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("not-running");
 	});
 
@@ -136,7 +136,7 @@ describe("getVectorAgentTargets", () => {
 		);
 		mocks.listTasks.mockResolvedValue([]);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("stopped");
 		expect(mocks.listTasks).not.toHaveBeenCalled();
 	});
@@ -144,7 +144,7 @@ describe("getVectorAgentTargets", () => {
 	it("reports unknown on any other docker error", async () => {
 		mocks.inspectService.mockRejectedValue(new Error("connect ECONNREFUSED"));
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local?.status).toBe("unknown");
 	});
 
@@ -155,11 +155,29 @@ describe("getVectorAgentTargets", () => {
 		});
 		mocks.listTasks.mockResolvedValue([]);
 
-		const [local] = await getVectorAgentTargets(session);
+		const [local] = await getVectorAgentTargets(session, true);
 		expect(local).toMatchObject({
 			serverId: null,
 			telemetryProviderIds: [],
 		});
+	});
+
+	it("leaves the Dokploy host out when the caller may not reach it", async () => {
+		mocks.listTasks.mockResolvedValue([]);
+		mocks.findServersByOrganizationForVectorAgent.mockResolvedValue([
+			{
+				serverId: "server-1",
+				name: "one",
+				ipAddress: "1.1.1.1",
+				telemetryProviderIds: [],
+			},
+		]);
+		mocks.getAccessibleServerIds.mockResolvedValue(new Set(["server-1"]));
+
+		const targets = await getVectorAgentTargets(session, false);
+		expect(targets.map((t) => t.serverId)).toEqual(["server-1"]);
+		const withHost = await getVectorAgentTargets(session, true);
+		expect(withHost.map((t) => t.serverId)).toEqual([null, "server-1"]);
 	});
 
 	it("hides servers the member cannot access", async () => {
@@ -180,7 +198,7 @@ describe("getVectorAgentTargets", () => {
 		]);
 		mocks.getAccessibleServerIds.mockResolvedValue(new Set(["server-2"]));
 
-		const targets = await getVectorAgentTargets(session);
+		const targets = await getVectorAgentTargets(session, true);
 		expect(targets.map((t) => t.serverId)).toEqual([null, "server-2"]);
 	});
 });

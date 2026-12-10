@@ -1,3 +1,10 @@
+import {
+	normalizeResyncId,
+	RESYNC_DEFAULT_ENGINE_URL,
+	RESYNC_ID_REGEX,
+	RESYNC_TOKEN_REGEX,
+	resyncEngineUrlProblem,
+} from "@dokploy/server/utils/vault/resync-reference";
 import { standardSchemaResolver as zodResolver } from "@hookform/resolvers/standard-schema";
 import { PenBoxIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -35,6 +42,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/utils/api";
+import { ResyncTokenInput } from "./resync-token-input";
 
 const providerLabels = {
 	hashicorp: "HashiCorp Vault / OpenBao",
@@ -45,6 +53,7 @@ const providerLabels = {
 	azure: "Azure Key Vault",
 	scaleway: "Scaleway Secret Manager",
 	phase: "Phase",
+	resync: "Resync",
 } as const;
 
 type ProviderType = keyof typeof providerLabels;
@@ -67,6 +76,7 @@ const VaultProviderSchema = z
 			"azure",
 			"scaleway",
 			"phase",
+			"resync",
 		]),
 		url: z.string(),
 		token: z.string(),
@@ -99,6 +109,10 @@ const VaultProviderSchema = z
 		phaseEnv: z.string(),
 		phasePath: z.string(),
 		phaseApiUrl: z.string(),
+		resyncUrl: z.string(),
+		resyncOrganizationId: z.string(),
+		resyncProjectId: z.string(),
+		resyncToken: z.string(),
 		assignments: z.array(
 			z.object({
 				projectId: z.string(),
@@ -194,6 +208,40 @@ const VaultProviderSchema = z
 				path: ["phaseApiUrl"],
 			});
 		}
+		if (data.providerType === "resync") {
+			const urlProblem =
+				data.resyncUrl && resyncEngineUrlProblem(data.resyncUrl);
+			if (urlProblem) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message: `${urlProblem} (e.g. ${RESYNC_DEFAULT_ENGINE_URL})`,
+					path: ["resyncUrl"],
+				});
+			}
+			if (data.resyncToken && !RESYNC_TOKEN_REGEX.test(data.resyncToken)) {
+				ctx.addIssue({
+					code: z.ZodIssueCode.custom,
+					message:
+						"The server token is letters, digits and symbols, with no space or line break",
+					path: ["resyncToken"],
+				});
+			}
+			for (const [field, prefix] of [
+				["resyncOrganizationId", "o-"],
+				["resyncProjectId", "p-"],
+			] as const) {
+				if (
+					data[field] &&
+					!RESYNC_ID_REGEX.test(normalizeResyncId(data[field], prefix))
+				) {
+					ctx.addIssue({
+						code: z.ZodIssueCode.custom,
+						message: `Use the id Resync shows (${prefix}<id>): 3-32 lowercase letters and digits`,
+						path: [field],
+					});
+				}
+			}
+		}
 
 		const required: Partial<
 			Record<ProviderType, [keyof typeof data, string][]>
@@ -236,6 +284,12 @@ const VaultProviderSchema = z
 				["phaseToken", "Service Account REST API token is required"],
 				["phaseAppId", "App ID is required"],
 				["phaseEnv", "Environment is required"],
+			],
+			resync: [
+				["resyncUrl", "Engine URL is required"],
+				["resyncOrganizationId", "Organization ID is required"],
+				["resyncProjectId", "Project ID is required"],
+				["resyncToken", "Server token is required"],
 			],
 		};
 
@@ -303,6 +357,10 @@ const defaultValues: VaultProviderForm = {
 	phaseEnv: "",
 	phasePath: "/",
 	phaseApiUrl: "https://api.phase.dev",
+	resyncUrl: RESYNC_DEFAULT_ENGINE_URL,
+	resyncOrganizationId: "",
+	resyncProjectId: "",
+	resyncToken: "",
 	assignments: [],
 };
 
@@ -374,6 +432,14 @@ const buildConfig = (data: VaultProviderForm) => {
 				env: data.phaseEnv,
 				path: data.phasePath || "/",
 				apiUrl: data.phaseApiUrl || "https://api.phase.dev",
+			};
+		case "resync":
+			return {
+				providerType: "resync" as const,
+				url: data.resyncUrl || RESYNC_DEFAULT_ENGINE_URL,
+				organizationId: normalizeResyncId(data.resyncOrganizationId, "o-"),
+				projectId: normalizeResyncId(data.resyncProjectId, "p-"),
+				token: data.resyncToken,
 			};
 	}
 };
@@ -506,6 +572,12 @@ export const HandleVaultProvider = ({ vaultProviderId }: Props) => {
 					phaseEnv: provider.config.env,
 					phasePath: provider.config.path,
 					phaseApiUrl: provider.config.apiUrl,
+				}),
+				...(provider.config.providerType === "resync" && {
+					resyncUrl: provider.config.url,
+					resyncOrganizationId: `o-${provider.config.organizationId}`,
+					resyncProjectId: `p-${provider.config.projectId}`,
+					resyncToken: provider.config.token,
 				}),
 			});
 		} else if (!vaultProviderId) {
@@ -1193,6 +1265,93 @@ export const HandleVaultProvider = ({ vaultProviderId }: Props) => {
 								<FormDescription>
 									Reference format:{" "}
 									<code>{"${{vault.<name>.SECRET_KEY}}"}</code>
+								</FormDescription>
+							</>
+						)}
+
+						{providerType === "resync" && (
+							<>
+								<FormDescription>
+									Use the values{" "}
+									<a
+										href="https://resyncsecrets.com"
+										target="_blank"
+										rel="noopener noreferrer"
+										className="underline"
+									>
+										Resync
+									</a>{" "}
+									shows when you connect a server to an environment.
+								</FormDescription>
+								<FormField
+									control={form.control}
+									name="resyncUrl"
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel>Engine URL</FormLabel>
+											<FormControl>
+												<Input
+													placeholder={RESYNC_DEFAULT_ENGINE_URL}
+													{...field}
+												/>
+											</FormControl>
+											<FormDescription>
+												Change it only for a self-hosted Resync.
+											</FormDescription>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
+								<div className="grid grid-cols-2 gap-4">
+									<FormField
+										control={form.control}
+										name="resyncOrganizationId"
+										render={({ field }) => (
+											<FormItem>
+												<FormLabel>Organization (namespace)</FormLabel>
+												<FormControl>
+													<Input placeholder="o-..." {...field} />
+												</FormControl>
+												<FormMessage />
+											</FormItem>
+										)}
+									/>
+									<FormField
+										control={form.control}
+										name="resyncProjectId"
+										render={({ field }) => (
+											<FormItem>
+												<FormLabel>Project (KV mount)</FormLabel>
+												<FormControl>
+													<Input placeholder="p-..." {...field} />
+												</FormControl>
+												<FormMessage />
+											</FormItem>
+										)}
+									/>
+								</div>
+								<FormField
+									control={form.control}
+									name="resyncToken"
+									render={({ field }) => (
+										<FormItem>
+											<FormLabel>Server Token</FormLabel>
+											<FormControl>
+												<ResyncTokenInput {...field} />
+											</FormControl>
+											<FormDescription>
+												{field.value === "********"
+													? "Unchanged: the saved token is kept, stored encrypted. Paste a new one to replace it."
+													: "The read-only token Resync shows once for this server. Dokploy checks it is a server token before saving, and stores it encrypted."}
+											</FormDescription>
+											<FormMessage />
+										</FormItem>
+									)}
+								/>
+								<FormDescription>
+									Reference format: <code>{"${{vault.<name>.<env>:KEY}}"}</code>{" "}
+									for the <code>app</code> entry, or{" "}
+									<code>{"${{vault.<name>.<env>/<entry>:KEY}}"}</code>
 								</FormDescription>
 							</>
 						)}

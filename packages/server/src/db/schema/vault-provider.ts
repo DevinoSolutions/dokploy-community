@@ -1,3 +1,9 @@
+import {
+	RESYNC_DEFAULT_ENGINE_URL,
+	RESYNC_ID_REGEX,
+	RESYNC_TOKEN_REGEX,
+	resyncEngineUrlProblem,
+} from "@dokploy/server/utils/vault/resync-reference";
 import { jsonb, pgEnum, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { nanoid } from "nanoid";
@@ -13,6 +19,7 @@ export const vaultProviderType = pgEnum("VaultProviderType", [
 	"azure",
 	"scaleway",
 	"phase",
+	"resync",
 ]);
 
 export const hashicorpVaultConfigSchema = z.object({
@@ -88,6 +95,43 @@ export const phaseVaultConfigSchema = z.object({
 	apiUrl: z.string().url().default("https://api.phase.dev"),
 });
 
+const resyncIdSchema = (label: string, prefix: "o-" | "p-") =>
+	z
+		.string()
+		.regex(
+			RESYNC_ID_REGEX,
+			`${label} must be 3-32 lowercase letters and digits, without the "${prefix}" prefix`,
+		);
+
+export const resyncVaultConfigSchema = z.object({
+	providerType: z.literal("resync"),
+	url: z
+		.string()
+		.superRefine((url, ctx) => {
+			const problem = resyncEngineUrlProblem(url);
+			if (problem) {
+				ctx.addIssue({ code: "custom", message: problem });
+			}
+		})
+		.default(RESYNC_DEFAULT_ENGINE_URL),
+	organizationId: resyncIdSchema("Organization ID", "o-"),
+	projectId: resyncIdSchema("Project ID", "p-"),
+	// The fork stores this token encrypted ("enc:v1:..."): a value of that shape
+	// typed in is refused, so a copied ciphertext can never be fed back in to
+	// make this server decrypt it. The browser's "********" (keep the saved
+	// token) is printable ASCII, so it passes the shape check.
+	token: z
+		.string()
+		.min(1)
+		.regex(
+			RESYNC_TOKEN_REGEX,
+			"The server token is letters, digits and symbols, with no space or line break",
+		)
+		.refine((token) => !token.startsWith("enc:"), {
+			message: "Paste the server token Resync shows",
+		}),
+});
+
 export const vaultProviderConfigSchema = z.discriminatedUnion("providerType", [
 	hashicorpVaultConfigSchema,
 	infisicalVaultConfigSchema,
@@ -97,6 +141,7 @@ export const vaultProviderConfigSchema = z.discriminatedUnion("providerType", [
 	azureVaultConfigSchema,
 	scalewayVaultConfigSchema,
 	phaseVaultConfigSchema,
+	resyncVaultConfigSchema,
 ]);
 
 export type VaultProviderConfig = z.infer<typeof vaultProviderConfigSchema>;
@@ -127,6 +172,10 @@ export const vaultProvider = pgTable(
 		organizationId: text("organizationId")
 			.notNull()
 			.references(() => organization.id, { onDelete: "cascade" }),
+		// When the provider's credential stops working (ISO 8601), read from the
+		// provider on save and on every deploy that reads it; null when the
+		// provider cannot tell. Only providers with inspectCredential set it.
+		credentialExpiresAt: text("credentialExpiresAt"),
 		createdAt: text("createdAt")
 			.notNull()
 			.$defaultFn(() => new Date().toISOString()),

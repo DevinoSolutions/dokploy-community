@@ -21,7 +21,12 @@ import {
 	buildAppName,
 	VOLUME_NAME_REGEX,
 } from "@dokploy/server/db/schema/utils";
-import { domainPath } from "@dokploy/server/db/validations/domain";
+import {
+	domainCertResolver,
+	domainEntrypoint,
+	domainMiddlewareRef,
+	domainPath,
+} from "@dokploy/server/db/validations/domain";
 import { findApplicationById } from "@dokploy/server/services/application";
 import { createFileMount } from "@dokploy/server/services/mount";
 import {
@@ -86,6 +91,31 @@ export const readBundle = async (
 	return { exportedAt: envelope.data.exportedAt, payload: payload.data };
 };
 
+// One warning per domain that carried a Cloudflare or DoDomain binding: the
+// import drops them, and the preview says so before the user confirms.
+const bindingWarnings = (payload: BundlePayload): string[] =>
+	payload.services.flatMap((service) =>
+		// A malformed bundle is refused by the import (BundleFormatError); the
+		// preview just skips what it cannot read instead of failing with a 500.
+		(Array.isArray(service.domains) ? (service.domains as unknown[]) : [])
+			.filter(isRow)
+			.flatMap((row) => {
+				const dropped = droppedDomainBindings(row);
+				return dropped.length > 0
+					? [
+							droppedDomainBindingWarning(
+								String(service.name),
+								String(row.host ?? ""),
+								dropped,
+							),
+						]
+					: [];
+			}),
+	);
+
+const isRow = (value: unknown): value is Row =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
 export const previewBundle = (
 	exportedAt: string,
 	payload: BundlePayload,
@@ -98,7 +128,7 @@ export const previewBundle = (
 			.filter((service) => service.environmentId === env.environmentId)
 			.map((service) => ({ name: service.name, type: service.kind })),
 	})),
-	warnings: payload.warnings,
+	warnings: [...payload.warnings, ...bindingWarnings(payload)],
 });
 
 const regenerateAppName = (type: string, oldAppName: string): string => {
@@ -195,6 +225,36 @@ const DOMAIN_INSTANCE_FIELDS = [
 	"dnsVerifiedAt",
 ];
 
+// The bindings of a domain row that DOMAIN_INSTANCE_FIELDS removes and that
+// the user would have to set up again, as labels for a warning.
+export const droppedDomainBindings = (row: Row): string[] => {
+	const dropped: string[] = [];
+	if (
+		row.publishToCloudflare === true ||
+		row.cloudflareId ||
+		row.cloudflareTunnelId
+	) {
+		dropped.push("Cloudflare tunnel");
+	}
+	if (
+		row.enableCloudflareAccess === true ||
+		row.cloudflareAccessApplicationId
+	) {
+		dropped.push("Cloudflare Access");
+	}
+	if (row.dodomainConnectionId || row.dodomainSessionId) {
+		dropped.push("DoDomain connection");
+	}
+	return dropped;
+};
+
+export const droppedDomainBindingWarning = (
+	serviceName: string,
+	host: string,
+	bindings: string[],
+): string =>
+	`Domain ${host} on "${serviceName}" had a ${bindings.join(" and ")} binding, which is not transferred; set it up again on this instance.`;
+
 const domainRowError = (name: string, host: string, message: string) =>
 	new BundleFormatError(`Domain "${host}" on "${name}" is invalid: ${message}`);
 
@@ -208,6 +268,11 @@ export const prepareDomainRow = (
 	row: Row,
 	appNameMap: Record<string, string>,
 ): Row => {
+	if (!isRow(row)) {
+		throw new BundleFormatError(
+			`A domain of "${serviceName}" is not a valid domain row`,
+		);
+	}
 	const rawHost = replaceAppNames(String(row.host ?? ""), appNameMap);
 	const host = rawHost.trim().toLowerCase();
 	const fail = (message: string) =>
@@ -266,6 +331,29 @@ export const prepareDomainRow = (
 	) {
 		throw fail("middlewares must be a list of names");
 	}
+	// Same token charset as the domain API: the entrypoint becomes part of a
+	// compose label key, the resolver and the middleware names part of label
+	// values and router config.
+	for (const [field, schema] of [
+		["customEntrypoint", domainEntrypoint],
+		["customCertResolver", domainCertResolver],
+	] as const) {
+		const value = row[field];
+		if (value === undefined || value === null) continue;
+		if (!schema.safeParse(value).success) {
+			throw fail(
+				`${field} can only contain letters, digits, '-' and '_' (max 64 characters)`,
+			);
+		}
+	}
+	if (
+		Array.isArray(row.middlewares) &&
+		row.middlewares.some((item) => !domainMiddlewareRef.safeParse(item).success)
+	) {
+		throw fail(
+			"middlewares must be names such as 'auth' or 'auth@file' (letters, digits, '-' and '_')",
+		);
+	}
 	if (
 		type === "compose" &&
 		(typeof row.serviceName !== "string" || !row.serviceName)
@@ -285,6 +373,11 @@ const validateBundleDomains = async (
 	appNameMap: Record<string, string>,
 ) => {
 	for (const service of payload.services) {
+		if (service.domains !== undefined && !Array.isArray(service.domains)) {
+			throw new BundleFormatError(
+				`The domains of "${String(service.name)}" are not a list`,
+			);
+		}
 		for (const row of (service.domains as Row[] | undefined) ?? []) {
 			const prepared = prepareDomainRow(
 				service.kind,
@@ -426,6 +519,10 @@ const insertChildren = async (
 		for (const source of rows("domains")) {
 			const row = prepareDomainRow(type, name, source, appNameMap);
 			const host = String(row.host);
+			const dropped = droppedDomainBindings(source);
+			if (dropped.length > 0) {
+				warnings.push(droppedDomainBindingWarning(name, host, dropped));
+			}
 			const route = `${host}${(row.path as string | null) ?? "/"}`;
 			const conflict = ctx.usedRoutes.has(route);
 			if (conflict && row.enabled !== false) {

@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import { domainPath } from "../db/validations/domain";
 import type { Schema } from "./index";
 import {
 	generateBase64,
@@ -240,8 +241,16 @@ export function processDomains(
 		return [];
 	}
 
+	// Only the documented template fields are copied: the rest of a TOML domain
+	// table (customEntrypoint, middlewares, cert settings, ...) must not reach
+	// createDomain from an untrusted template.
 	return template?.config?.domains?.map((domain: DomainConfig) => ({
-		...domain,
+		serviceName: domain.serviceName,
+		port: domain.port,
+		// A path is kept only when it passes the domain path rules.
+		...(domainPath.min(1).safeParse(domain.path).success && {
+			path: domain.path,
+		}),
 		host: domain.host
 			? processValue(domain.host, variables, schema)
 			: generateRandomDomain(schema),

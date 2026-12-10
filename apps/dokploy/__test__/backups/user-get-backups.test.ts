@@ -33,6 +33,7 @@ const caller = userRouter.createCaller({
 type Config = {
 	with?: {
 		user?: {
+			columns?: Record<string, boolean>;
 			with?: {
 				backups?: {
 					with?: { destination?: { columns?: Record<string, boolean> } | true };
@@ -54,6 +55,21 @@ describe("user.getBackups", () => {
 
 		const config = mocks.findMember.mock.calls[0]?.[0] as Config;
 		expect(config.with?.user?.with).not.toHaveProperty("apiKeys");
+	});
+
+	it("loads the user with a column allowlist, not the whole row", async () => {
+		await caller.getBackups();
+
+		const config = mocks.findMember.mock.calls[0]?.[0] as Config;
+		const columns = config.with?.user?.columns;
+		const wanted = Object.entries(columns ?? {})
+			.filter(([, on]) => on)
+			.map(([key]) => key);
+		expect(wanted.length).toBeGreaterThan(0);
+		for (const column of ["licenseKey", "email", "twoFactorEnabled"]) {
+			expect(wanted).not.toContain(column);
+		}
+		expect(config.with?.user?.with).toHaveProperty("backups");
 	});
 
 	it("loads the destination without its keys, encryption passwords or rclone flags", async () => {
