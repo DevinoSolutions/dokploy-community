@@ -30,17 +30,22 @@ jobs:
       
       - name: Install Nixpacks
         if: matrix.job == 'test'
+        # Download first: `curl | bash` passes when the download fails (bash
+        # just runs an empty script), and the echo only printed the version
+        # asked for. Check the binary that actually landed.
         run:  |
           export NIXPACKS_VERSION=1.41.0
-          curl -sSL https://nixpacks.com/install.sh | bash
-          echo "Nixpacks installed $NIXPACKS_VERSION"
+          curl -fsSL https://nixpacks.com/install.sh -o "$RUNNER_TEMP/nixpacks-install.sh"
+          bash "$RUNNER_TEMP/nixpacks-install.sh"
+          PATH="$HOME/.local/bin:$PATH" nixpacks --version | grep -F "$NIXPACKS_VERSION"
 
       - name: Install Railpack
         if: matrix.job == 'test'
         run:  |
           export RAILPACK_VERSION=0.15.4
-          curl -sSL https://railpack.com/install.sh | bash
-          echo "Railpack installed $RAILPACK_VERSION"
+          curl -fsSL https://railpack.com/install.sh -o "$RUNNER_TEMP/railpack-install.sh"
+          bash "$RUNNER_TEMP/railpack-install.sh"
+          PATH="$HOME/.local/bin:$PATH" railpack --version | grep -F "$RAILPACK_VERSION"
       
       - name: Add build tools to PATH
         if: matrix.job == 'test'
@@ -50,7 +55,7 @@ jobs:
         if: matrix.job == 'test'
         run: |
           docker swarm init
-          docker network create --driver overlay dokploy-network || true
+          docker network inspect dokploy-network >/dev/null 2>&1 || docker network create --driver overlay dokploy-network
           echo "✅ Docker Swarm initialized"
 
       # A throwaway Postgres for __test__/db/better-auth-pg-guarded-increment.test.ts,
