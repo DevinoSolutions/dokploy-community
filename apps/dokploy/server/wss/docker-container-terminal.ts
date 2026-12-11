@@ -8,6 +8,7 @@ import { canAccessDockerOverWss } from "./authorize";
 import { onGuardedConnection } from "./guard";
 import { resolveDockerTarget } from "./resolve-container";
 import {
+	auditWssConnection,
 	isValidContainerId,
 	isValidShell,
 	parseResizeMessage,
@@ -47,6 +48,7 @@ export const setupDockerContainerTerminalWebSocketServer = (
 			url.searchParams.get("rows"),
 		);
 		const { user, session } = await validateRequest(req);
+		auditWssConnection(ws, req, { user, session });
 
 		if (!containerId) {
 			ws.close(4000, "containerId not provided");

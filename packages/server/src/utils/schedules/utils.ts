@@ -12,6 +12,7 @@ import {
 	updateDeployment,
 } from "@dokploy/server/services/deployment";
 import {
+	assertScheduleTarget,
 	findScheduleById,
 	findScheduleOrganizationId,
 } from "@dokploy/server/services/schedule";
@@ -202,6 +203,8 @@ export const runCommand = async (scheduleId: string) => {
 		serverId,
 		organizationId,
 	} = schedule;
+	// Rows stored before create/update validated the target can carry extra ids.
+	assertScheduleTarget(schedule);
 
 	// A host schedule runs inside the Dokploy process, so only the organization
 	// that owns the instance may have one. Rows from other organizations (made

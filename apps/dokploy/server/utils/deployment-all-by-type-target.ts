@@ -3,6 +3,7 @@ import {
 	findPreviewDeploymentById,
 	findScheduleById,
 	findVolumeBackupById,
+	getScheduleServiceId,
 } from "@dokploy/server";
 import type { apiFindAllByType } from "@dokploy/server/db/schema";
 import {
@@ -42,7 +43,9 @@ export const resolveDeploymentAllByTypeAuthTarget = async (
 			return { kind: "server", serverId: input.id };
 		case "schedule": {
 			const schedule = await findScheduleById(input.id);
-			const serviceId = schedule.applicationId || schedule.composeId;
+			// Keyed on scheduleType (upstream): a stray service id on a server or
+			// dokploy-server schedule must not open it to that service's members.
+			const serviceId = getScheduleServiceId(schedule);
 			if (serviceId) return { kind: "service", serviceId };
 			if (schedule.serverId)
 				return { kind: "server", serverId: schedule.serverId };

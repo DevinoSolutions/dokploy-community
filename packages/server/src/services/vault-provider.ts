@@ -137,44 +137,38 @@ const isUniqueNameViolation = (error: unknown) =>
 	error instanceof Error &&
 	error.message.includes("vault_provider_org_name_idx");
 
-const validateAssignments = async (
+const sanitizeAssignments = async (
 	assignments: VaultProviderAssignment[],
 	organizationId: string,
-) => {
+): Promise<VaultProviderAssignment[]> => {
 	const orgProjects = await db.query.projects.findMany({
 		where: eq(projects.organizationId, organizationId),
 		with: { environments: true },
 	});
-	for (const assignment of assignments) {
+	return assignments.flatMap((assignment) => {
 		const project = orgProjects.find(
 			(p) => p.projectId === assignment.projectId,
 		);
-		if (!project) {
-			throw new TRPCError({
-				code: "BAD_REQUEST",
-				message: "Assignment references a project outside this organization",
-			});
-		}
+		if (!project) return [];
 		const environmentIds = new Set(
 			project.environments.map((e) => e.environmentId),
 		);
-		for (const environmentId of assignment.environmentIds) {
-			if (!environmentIds.has(environmentId)) {
-				throw new TRPCError({
-					code: "BAD_REQUEST",
-					message:
-						"Assignment references an environment outside the selected project",
-				});
-			}
-		}
-	}
+		const kept = assignment.environmentIds.filter((id) =>
+			environmentIds.has(id),
+		);
+		if (assignment.environmentIds.length > 0 && kept.length === 0) return [];
+		return [{ projectId: assignment.projectId, environmentIds: kept }];
+	});
 };
 
 export const createVaultProvider = async (
 	input: z.infer<typeof apiCreateVaultProvider>,
 	organizationId: string,
 ) => {
-	await validateAssignments(input.assignments, organizationId);
+	const assignments = await sanitizeAssignments(
+		input.assignments,
+		organizationId,
+	);
 	const credentialExpiresAt = await inspectVaultProviderCredential(
 		input.config,
 	);
@@ -185,7 +179,7 @@ export const createVaultProvider = async (
 				name: input.name,
 				providerType: input.config.providerType,
 				config: sealVaultProviderConfig(input.config),
-				assignments: input.assignments,
+				assignments,
 				organizationId,
 				credentialExpiresAt,
 			})
@@ -254,7 +248,10 @@ export const updateVaultProvider = async (
 ) => {
 	const existing = await findVaultProviderById(vaultProviderId);
 	const mergedConfig = mergeVaultProviderConfig(config, existing.config);
-	await validateAssignments(assignments, existing.organizationId);
+	const sanitizedAssignments = await sanitizeAssignments(
+		assignments,
+		existing.organizationId,
+	);
 	const credentialExpiresAt =
 		await inspectVaultProviderCredential(mergedConfig);
 
@@ -265,7 +262,7 @@ export const updateVaultProvider = async (
 				name,
 				providerType: mergedConfig.providerType,
 				config: sealVaultProviderConfig(mergedConfig),
-				assignments,
+				assignments: sanitizedAssignments,
 				credentialExpiresAt,
 			})
 			.where(eq(vaultProvider.vaultProviderId, vaultProviderId))

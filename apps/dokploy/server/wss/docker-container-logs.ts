@@ -9,6 +9,7 @@ import { canAccessDockerOverWss } from "./authorize";
 import { onGuardedConnection } from "./guard";
 import { resolveDockerTarget } from "./resolve-container";
 import {
+	auditWssConnection,
 	buildDockerLogsArguments,
 	createDockerLogsDataHandler,
 	isValidContainerId,
@@ -86,6 +87,7 @@ export const setupDockerContainerLogsWebSocketServer = (
 		ws.once("close", cleanup);
 		const { user, session } = await validateRequest(req);
 		if (isClosed) return;
+		auditWssConnection(ws, req, { user, session });
 
 		if (!containerId) {
 			ws.close(4000, "containerId no provided");

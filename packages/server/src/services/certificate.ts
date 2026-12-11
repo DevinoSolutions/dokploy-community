@@ -15,6 +15,10 @@ import type { z } from "zod";
 import { encodeBase64 } from "../utils/docker/utils";
 import { execAsyncRemote } from "../utils/process/execAsync";
 import { writeConfinedFile } from "../utils/traefik/confine";
+import {
+	getRemoteTraefikReloadCommand,
+	reloadTraefikDynamicConfig,
+} from "../utils/traefik/reload";
 
 export type Certificate = typeof certificates.$inferSelect;
 
@@ -103,13 +107,14 @@ export const removeCertificateById = async (certificateId: string) => {
 	if (certificate.serverId) {
 		await execAsyncRemote(
 			certificate.serverId,
-			`rm -rf ${quote([certDir])}; rm -f ${quote([configFile])}`,
+			`rm -rf ${quote([certDir])} && rm -f ${quote([configFile])} && ${getRemoteTraefikReloadCommand(DYNAMIC_TRAEFIK_PATH)}`,
 		);
 	} else {
 		await removeDirectoryIfExistsContent(certDir);
 		if (fs.existsSync(configFile)) {
 			fs.rmSync(configFile);
 		}
+		reloadTraefikDynamicConfig();
 	}
 
 	const result = await db
@@ -158,12 +163,14 @@ const createCertificateFiles = async (certificate: Certificate) => {
 	if (certificate.serverId) {
 		const certificateData = encodeBase64(certificate.certificateData);
 		const privateKey = encodeBase64(certificate.privateKey);
-		const command = `
-			mkdir -p ${quote([certDir])};
-			echo "${certificateData}" | base64 -d > ${quote([crtPath])};
-			echo "${privateKey}" | base64 -d > ${quote([keyPath])};
-			echo "${yamlConfig}" > ${quote([configFile])};
-		`;
+		const { DYNAMIC_TRAEFIK_PATH } = paths(true);
+		const command = [
+			`mkdir -p ${quote([certDir])}`,
+			`echo "${certificateData}" | base64 -d > ${quote([crtPath])}`,
+			`echo "${privateKey}" | base64 -d > ${quote([keyPath])}`,
+			`echo "${yamlConfig}" > ${quote([configFile])}`,
+			getRemoteTraefikReloadCommand(DYNAMIC_TRAEFIK_PATH),
+		].join(" && ");
 
 		await execAsyncRemote(certificate.serverId, command);
 	} else {
@@ -180,6 +187,8 @@ const createCertificateFiles = async (certificate: Certificate) => {
 		] as const) {
 			writeConfinedFile({ root: MAIN_TRAEFIK_PATH, target }, content);
 		}
+
+		reloadTraefikDynamicConfig();
 	}
 };
 

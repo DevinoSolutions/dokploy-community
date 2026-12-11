@@ -12,7 +12,11 @@ import {
 	type PermissionCtx,
 } from "./permission";
 import { findPreviewDeploymentById } from "./preview-deployment";
-import { assertHostScheduleAccess, assertScheduleOrganization } from "./schedule";
+import {
+	assertHostScheduleAccess,
+	assertScheduleOrganization,
+	getScheduleServiceId,
+} from "./schedule";
 import { findServerById } from "./server";
 import { findVolumeBackupById } from "./volume-backups";
 
@@ -90,7 +94,9 @@ export const assertDeploymentAccess = async (
 		matched = true;
 		const schedule = deployment.schedule;
 		if (!schedule) throw deny();
-		const serviceId = schedule.applicationId || schedule.composeId;
+		// Keyed on scheduleType (upstream): a stray service id on a server or
+		// dokploy-server schedule must not open it to that service's members.
+		const serviceId = getScheduleServiceId(schedule);
 		if (serviceId) {
 			await checkService(serviceId);
 		} else if (schedule.scheduleType === "server") {

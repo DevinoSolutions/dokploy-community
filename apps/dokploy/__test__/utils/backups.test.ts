@@ -3,6 +3,7 @@ import {
 	GENERIC_RCLONE_PROVIDER,
 	generateBackupCommand,
 	getBackupCommand,
+	getMysqlBackupCommand,
 	getRcloneCredentials,
 	getRcloneDestination,
 	getRclonePathAndFlags,
@@ -271,5 +272,39 @@ describe("getBackupCommand", () => {
 		expect(script).toContain(
 			'RCLONE_CRYPT_PASSWORD=\'obscured_pass\' rclone deletefile --s3-provider="AWS" ":crypt:bucket/key.sql.gz"',
 		);
+	});
+});
+
+describe("getMysqlBackupCommand", () => {
+	test("includes stored routines and events in the dump", () => {
+		const cmd = getMysqlBackupCommand("app_db", "secret");
+		expect(cmd).toContain("--routines");
+		expect(cmd).toContain("--events");
+	});
+
+	test("keeps the existing selected-database scope and flags", () => {
+		const cmd = getMysqlBackupCommand("app_db", "secret");
+		expect(cmd).toContain("mysqldump");
+		expect(cmd).toContain("--single-transaction");
+		expect(cmd).toContain("--no-tablespaces");
+		expect(cmd).toContain("--default-character-set=utf8mb4");
+		// selected single database, not --databases / --all-databases
+		expect(cmd).not.toContain("--databases");
+		expect(cmd).not.toContain("--all-databases");
+		expect(cmd).toContain('"$DB_NAME"');
+		expect(cmd).toContain("| gzip");
+	});
+
+	// A quote in the name breaks --routines/--events, so those names fall back.
+	test.each([
+		["single-quote", "my'db"],
+		["double-quote", 'my"db'],
+	])("omits routines/events for %s names but still dumps", (_label, dbName) => {
+		const cmd = getMysqlBackupCommand(dbName, "secret");
+		expect(cmd).not.toContain("--routines");
+		expect(cmd).not.toContain("--events");
+		expect(cmd).toContain("mysqldump");
+		expect(cmd).toContain('"$DB_NAME"');
+		expect(cmd).toContain("| gzip");
 	});
 });

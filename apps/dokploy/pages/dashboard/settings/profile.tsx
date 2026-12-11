@@ -11,6 +11,7 @@ import type { EnabledSocialProviders } from "@/components/auth/social-login";
 import { ShowApiKeys } from "@/components/dashboard/settings/api/show-api-keys";
 import { LinkingAccount } from "@/components/dashboard/settings/linking-account/linking-account";
 import { McpServer } from "@/components/dashboard/settings/mcp/mcp-server";
+import { TransferOwnership } from "@/components/dashboard/settings/ownership/transfer-ownership";
 import { DeleteAccount } from "@/components/dashboard/settings/profile/delete-account";
 import { ProfileForm } from "@/components/dashboard/settings/profile/profile-form";
 import { DashboardLayout } from "@/components/layouts/dashboard-layout";
@@ -24,12 +25,14 @@ const Page = ({
 }) => {
 	const { data: permissions } = api.user.getPermissions.useQuery();
 	const hasSocialProvider = socialProviders.github || socialProviders.google;
+	const { data: user } = api.user.get.useQuery();
 
 	return (
 		<div className="w-full">
 			<div className="h-full rounded-xl max-w-5xl mx-auto flex flex-col gap-4">
 				<ProfileForm />
 				{hasSocialProvider && <LinkingAccount providers={socialProviders} />}
+				{user?.isInstanceOwner && <TransferOwnership />}
 				{permissions?.api.read && <ShowApiKeys />}
 				<McpServer />
 				<DeleteAccount />

@@ -12,7 +12,12 @@ import { audit } from "@/server/api/utils/audit";
 import { assertServerReachable } from "@/server/api/utils/container-service-access";
 import { assertLocalHostAccess } from "@/server/api/utils/local-host-access";
 import { getLocalServerIp } from "@/server/wss/terminal";
-import { adminProcedure, createTRPCRouter } from "../trpc";
+import {
+	adminProcedure,
+	createTRPCRouter,
+	requireSensitiveVerification,
+	withPermission,
+} from "../trpc";
 
 export const clusterRouter = createTRPCRouter({
 	// The swarm nodes belong to the cluster, not to a service: owner/admin only,
@@ -40,6 +45,7 @@ export const clusterRouter = createTRPCRouter({
 	// token is a host-wide secret. Owner/admin only (who hold server:create and
 	// server:delete), and a server the caller can reach.
 	removeWorker: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(
 			z.object({
 				nodeId: z.string(),

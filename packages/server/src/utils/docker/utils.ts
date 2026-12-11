@@ -18,6 +18,7 @@ import type { RedisNested } from "../databases/redis";
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 import { spawnAsync } from "../process/spawnAsync";
 import { getRemoteDocker } from "../servers/remote-docker";
+import { normalizeSwarmHealthCheck } from "./health-check";
 import {
 	getInstallStagedFileCommand,
 	getStagedFilePath,
@@ -825,6 +826,38 @@ export const generateVolumeMounts = (mounts: ApplicationNested["mounts"]) => {
 		}));
 };
 
+export const generateShmMount = (
+	shmSize: string | null | undefined,
+	existingMounts: ReadonlyArray<{ Target?: string }>,
+) => {
+	if (!shmSize) {
+		return [];
+	}
+	if (!/^[1-9]\d*$/.test(shmSize)) {
+		throw new Error("SHM size must be a positive safe integer in bytes");
+	}
+
+	const sizeBytes = Number(shmSize);
+	if (!Number.isSafeInteger(sizeBytes)) {
+		throw new Error("SHM size must be a positive safe integer in bytes");
+	}
+	if (existingMounts.some((mount) => mount.Target === "/dev/shm")) {
+		return [];
+	}
+
+	return [
+		{
+			Target: "/dev/shm",
+			Source: "",
+			Type: "tmpfs" as const,
+			TmpfsOptions: {
+				SizeBytes: sizeBytes,
+				Mode: 0o1777,
+			},
+		},
+	];
+};
+
 type Resources = {
 	memoryLimit: string | null;
 	memoryReservation: string | null;
@@ -870,10 +903,11 @@ export const generateConfigContainer = (
 	} = application;
 
 	const haveMounts = mounts && mounts.length > 0;
+	const normalizedHealthCheck = normalizeSwarmHealthCheck(healthCheckSwarm);
 
 	return {
-		...(healthCheckSwarm && {
-			HealthCheck: healthCheckSwarm,
+		...(normalizedHealthCheck && {
+			HealthCheck: normalizedHealthCheck,
 		}),
 		...(restartPolicySwarm && {
 			RestartPolicy: restartPolicySwarm,

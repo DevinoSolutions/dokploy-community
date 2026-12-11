@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
 	Form,
 	FormControl,
+	FormDescription,
 	FormField,
 	FormItem,
 	FormLabel,
@@ -110,9 +111,17 @@ export const SaveDockerProvider = ({ applicationId }: Props) => {
 							name="dockerImage"
 							render={({ field }) => (
 								<FormItem>
-									<FormLabel>Docker Image</FormLabel>
+									<div className="space-y-0.5">
+										<FormLabel>Docker Image</FormLabel>
+										<FormDescription>
+											Include the registry unless it's a Docker Hub image.
+										</FormDescription>
+									</div>
 									<FormControl>
-										<Input placeholder="node:16" {...field} />
+										<Input
+											placeholder="E.g. registry.example.com/app:latest"
+											{...field}
+										/>
 									</FormControl>
 									<FormMessage />
 								</FormItem>

@@ -31,8 +31,10 @@ import {
 	withExpiredDoDomainSessionsReset,
 } from "@dokploy/server";
 import {
+	assertDomainAllowed,
 	assertProjectInOrganization,
 	checkServicePermissionAndAccess,
+	getDomainRestriction,
 } from "@dokploy/server/services/permission";
 import { validateDomainRestriction } from "@dokploy/server/utils/wildcard-restriction";
 import { TRPCError } from "@trpc/server";
@@ -200,6 +202,7 @@ export const domainRouter = createTRPCRouter({
 						},
 					);
 				}
+				assertDomainAllowed(await getDomainRestriction(ctx), input);
 
 				const isAdmin = ctx.user.role === "owner" || ctx.user.role === "admin";
 
@@ -413,6 +416,7 @@ export const domainRouter = createTRPCRouter({
 
 			return generated;
 		}),
+	restriction: protectedProcedure.query(({ ctx }) => getDomainRestriction(ctx)),
 	canGenerateTraefikMeDomains: withPermission("domain", "read")
 		.input(z.object({ serverId: z.string(), projectId: z.string().optional() }))
 		.query(async ({ input, ctx }) => {
@@ -546,6 +550,27 @@ export const domainRouter = createTRPCRouter({
 				);
 			}
 
+			const restriction = await getDomainRestriction(ctx);
+			if (restriction) {
+				const next = {
+					host: input.host ?? currentDomain.host,
+					https: input.https ?? currentDomain.https,
+				};
+				const enabling = input.enabled === true && !currentDomain.enabled;
+				if (next.host !== currentDomain.host || enabling) {
+					assertDomainAllowed(restriction, next);
+				} else if (
+					restriction.requireHttps &&
+					currentDomain.https &&
+					!next.https
+				) {
+					throw new TRPCError({
+						code: "FORBIDDEN",
+						message: "Your role requires HTTPS on domains",
+					});
+				}
+			}
+
 			const result = await updateDomainById(input.domainId, input);
 			const domain = await findDomainById(input.domainId);
 			await audit(ctx, {
@@ -655,6 +680,10 @@ export const domainRouter = createTRPCRouter({
 						domain: ["create"],
 					},
 				);
+			}
+
+			if (!currentDomain.enabled) {
+				assertDomainAllowed(await getDomainRestriction(ctx), currentDomain);
 			}
 
 			const result = await updateDomainById(input.domainId, {
