@@ -30,22 +30,41 @@
     }
     </script>
 {% endif %}
+{% unless page.url == "/" or page.url == "/index.html" or page.path == "README.md" or page.url == "/404.html" %}
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Home", "item": {{ site.url | append: "/" | jsonify }} },
+        { "@type": "ListItem", "position": 2, "name": "Docs", "item": {{ site.url | append: "/docs/" | jsonify }} }{% unless page.url == "/docs/" %},
+        { "@type": "ListItem", "position": 3, "name": {{ page.title | jsonify }}, "item": {{ site.url | append: page.url | jsonify }} }{% endunless %}
+      ]
+    }
+    </script>
+{% endunless %}
   </head>
   <body>
     <div class="container-lg px-3 my-5 markdown-body">
       <nav class="site-nav" aria-label="Site">
         <a class="site-nav-home" href="{{ "/" | relative_url }}">{{ site.title }}</a>
+        <a href="{{ "/docs/" | relative_url }}"{% if page.url == "/docs/" %} aria-current="page"{% endif %}>Docs</a>
         <a href="{{ "/integrations/" | relative_url }}"{% if page.url == "/integrations/" %} aria-current="page"{% endif %}>Integrations</a>
         <a href="{{ "/faq/" | relative_url }}"{% if page.url == "/faq/" %} aria-current="page"{% endif %}>FAQ</a>
         <a href="{{ "/" | relative_url }}#fresh-install">Install</a>
         <a href="https://github.com/DevinoSolutions/dokploy-community">GitHub</a>
         <a href="https://github.com/DevinoSolutions/dokploy-community/releases">Releases</a>
       </nav>
+{% unless page.url == "/" or page.url == "/index.html" or page.path == "README.md" or page.url == "/404.html" or page.url == "/docs/" %}
+      <p class="site-back"><a href="{{ "/docs/" | relative_url }}">&larr; All docs</a></p>
+{% endunless %}
 
       {{ content }}
 
       <footer class="site-footer">
         <a href="https://github.com/DevinoSolutions/dokploy-community">GitHub repository</a>
+        &middot; <a href="{{ "/docs/" | relative_url }}">Docs</a>
+        &middot; <a href="{{ "/changelog/" | relative_url }}">Changelog</a>
         &middot; <a href="{{ "/faq/" | relative_url }}">FAQ</a>
         &middot; <a href="{{ "/integrations/" | relative_url }}">Integrations guide</a>
         &middot; <a href="{{ "/llms.txt" | relative_url }}">llms.txt</a>

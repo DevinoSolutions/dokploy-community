@@ -8,6 +8,8 @@ Everything in upstream Dokploy **v0.31.4**, plus features that upstream does not
 
 ## Guides
 
+- **[Documentation](https://dokploy-community.devino.ca/docs/)** — every guide below and the reference pages in one index
+- **[Changelog](https://dokploy-community.devino.ca/changelog/)** — release notes for the newest versions, latest first
 - **[Integrations guide](https://dokploy-community.devino.ca/integrations/)** — set up Uptimely, Snapvisor, DoDomain, Sendly and Notifly
 - **[MCP server with OAuth](https://dokploy-community.devino.ca/mcp-server/)** — connect Claude Code or any MCP client, scopes and revoking
 - **[Enforced remote builds](https://dokploy-community.devino.ca/build-policy/)** — build once on the build server, deploy by digest, required checks, rollback

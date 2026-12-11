@@ -17,7 +17,10 @@ Related: [update rollback runbook](update-rollback-runbook.md),
    `v0.30.8-community.NN.1` and add a `### New in v0.30.8-community.NN.1` section
    to `CHANGELOG.md`, under the empty `### Unreleased`. The CHANGELOG must have no
    CR characters and exactly one Unreleased heading, and the older part must be
-   byte-identical to the previous tag.
+   byte-identical to the previous tag. The site's `/changelog/` page is
+   `releases.md`, generated from `CHANGELOG.md`: run
+   `node scripts/generate-changelog-page.mjs` and commit it with the release
+   commit, or the site test (`__test__/site/pages-site.test.ts`) fails.
 3. **Gate.** Run the full vitest run on the release branch, and the same failing
    files (if any) on the bare previous tag to show the result is identical. Run
    `tsc` for `packages/server`. Get a review of the fix.
