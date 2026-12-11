@@ -23,6 +23,7 @@ import {
 	adminProcedure,
 	createTRPCRouter,
 	protectedProcedure,
+	requireSensitiveVerification,
 	withPermission,
 } from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
@@ -154,6 +155,7 @@ export const dodomainRouter = createTRPCRouter({
 	}),
 
 	create: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiCreateDoDomain)
 		.mutation(async ({ input, ctx }) => {
 			assertSelfHosted();
@@ -173,6 +175,7 @@ export const dodomainRouter = createTRPCRouter({
 		}),
 
 	update: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiUpdateDoDomain)
 		.mutation(async ({ input, ctx }) => {
 			assertSelfHosted();
@@ -189,19 +192,21 @@ export const dodomainRouter = createTRPCRouter({
 			return { ...presentIntegration(updated), webhookWarning };
 		}),
 
-	remove: adminProcedure.mutation(async ({ ctx }) => {
-		assertSelfHosted();
-		const removed = await removeDoDomain(ctx.session.activeOrganizationId);
-		if (removed) {
-			await audit(ctx, {
-				action: "delete",
-				resourceType: "dodomain",
-				resourceId: removed.dodomainId,
-				resourceName: removed.name,
-			});
-		}
-		return true;
-	}),
+	remove: adminProcedure
+		.use(requireSensitiveVerification)
+		.mutation(async ({ ctx }) => {
+			assertSelfHosted();
+			const removed = await removeDoDomain(ctx.session.activeOrganizationId);
+			if (removed) {
+				await audit(ctx, {
+					action: "delete",
+					resourceType: "dodomain",
+					resourceId: removed.dodomainId,
+					resourceName: removed.name,
+				});
+			}
+			return true;
+		}),
 
 	testConnection: adminProcedure
 		.input(apiTestDoDomainConnection)

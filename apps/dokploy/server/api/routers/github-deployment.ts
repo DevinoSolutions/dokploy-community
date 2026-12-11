@@ -36,7 +36,11 @@ import {
 	findMemberByUserId,
 } from "@dokploy/server/services/permission";
 import { TRPCError } from "@trpc/server";
-import { createTRPCRouter, withPermission } from "@/server/api/trpc";
+import {
+	createTRPCRouter,
+	requireSensitiveVerification,
+	withPermission,
+} from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
 import {
 	apiGithubDeploymentCompleteConnect,
@@ -144,6 +148,7 @@ export const githubDeploymentRouter = createTRPCRouter({
 		}),
 
 	toggleShare: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
@@ -193,6 +198,7 @@ export const githubDeploymentRouter = createTRPCRouter({
 		}),
 
 	takeOver: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
@@ -256,6 +262,7 @@ export const githubDeploymentRouter = createTRPCRouter({
 		}),
 
 	startConnect: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
@@ -323,6 +330,7 @@ export const githubDeploymentRouter = createTRPCRouter({
 		}),
 
 	disconnect: withPermission("gitProviders", "delete")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
@@ -435,6 +443,7 @@ export const githubDeploymentRouter = createTRPCRouter({
 		}),
 
 	watchSet: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
@@ -516,6 +525,7 @@ export const githubDeploymentRouter = createTRPCRouter({
 		}),
 
 	watchRemove: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
