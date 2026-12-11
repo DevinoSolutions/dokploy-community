@@ -4,6 +4,7 @@ import {
 	CheckIcon,
 	ChevronsUpDown,
 	DatabaseZap,
+	Lock,
 	PenBoxIcon,
 	PlusIcon,
 	RefreshCw,
@@ -13,6 +14,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AlertBlock } from "@/components/shared/alert-block";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Command,
@@ -20,6 +22,7 @@ import {
 	CommandGroup,
 	CommandInput,
 	CommandItem,
+	CommandList,
 } from "@/components/ui/command";
 import {
 	Dialog,
@@ -45,7 +48,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -255,6 +257,10 @@ export const HandleBackup = ({
 		},
 		resolver: zodResolver(Schema),
 	});
+	const selectedDestinationId = form.watch("destinationId");
+	const selectedDestination = data?.find(
+		(destination) => destination.destinationId === selectedDestinationId,
+	);
 
 	const {
 		data: services,
@@ -434,7 +440,15 @@ export const HandleBackup = ({
 								name="destinationId"
 								render={({ field }) => (
 									<FormItem className="">
-										<FormLabel>Destination</FormLabel>
+										<FormLabel className="flex items-center gap-2">
+											Destination
+											{selectedDestination?.encryptionEnabled && (
+												<Badge variant="outline">
+													<Lock className="size-3" />
+													Encrypted
+												</Badge>
+											)}
+										</FormLabel>
 										<Popover>
 											<PopoverTrigger asChild>
 												<FormControl>
@@ -470,7 +484,7 @@ export const HandleBackup = ({
 														</span>
 													)}
 													<CommandEmpty>No destinations found.</CommandEmpty>
-													<ScrollArea className="h-64">
+													<CommandList className="max-h-64">
 														<CommandGroup>
 															{data?.map((destination) => (
 																<CommandItem
@@ -495,7 +509,7 @@ export const HandleBackup = ({
 																</CommandItem>
 															))}
 														</CommandGroup>
-													</ScrollArea>
+													</CommandList>
 												</Command>
 											</PopoverContent>
 										</Popover>
@@ -504,6 +518,14 @@ export const HandleBackup = ({
 									</FormItem>
 								)}
 							/>
+							{databaseType === "web-server" &&
+								selectedDestination?.encryptionEnabled && (
+									<AlertBlock type="info">
+										The encryption key is stored in the Dokploy database, which
+										is inside this backup. To restore it on a new installation,
+										create a destination with the key you saved outside Dokploy.
+									</AlertBlock>
+								)}
 							{backupType === "compose" && (
 								<div className="flex flex-row items-end w-full gap-4">
 									<FormField
@@ -651,8 +673,8 @@ export const HandleBackup = ({
 												<Input placeholder={"dokploy/"} {...field} />
 											</FormControl>
 											<FormDescription>
-												Use if you want to back up in a specific path of your
-												destination/bucket
+												Path in your bucket where backups are stored. Each
+												service gets its own folder inside it.
 											</FormDescription>
 
 											<FormMessage />
@@ -671,12 +693,11 @@ export const HandleBackup = ({
 												<Input placeholder={"my-backup"} {...field} />
 											</FormControl>
 											<FormDescription>
-												Optional. Prepended to the automatically generated
+												Optional. Added before the automatically generated
 												timestamp, e.g.
-												"my-backup-2026-08-03T20-58-22-123Z.sql.gz". Only
+												"...-my-backup-2026-08-03T20-58-22-123Z.sql.gz". Only
 												letters, numbers, dots, hyphens and underscores are
-												allowed. "Keep the latest" counts every backup in the
-												same destination folder, regardless of its custom name.
+												allowed.
 											</FormDescription>
 											<FormMessage />
 										</FormItem>

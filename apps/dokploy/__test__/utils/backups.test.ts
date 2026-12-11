@@ -3,6 +3,8 @@ import {
 	GENERIC_RCLONE_PROVIDER,
 	generateBackupCommand,
 	getBackupCommand,
+	getBackupFileName,
+	getBackupFilesInclude,
 	getMysqlBackupCommand,
 	getRcloneCredentials,
 	getRcloneDestination,
@@ -272,6 +274,41 @@ describe("getBackupCommand", () => {
 		expect(script).toContain(
 			'RCLONE_CRYPT_PASSWORD=\'obscured_pass\' rclone deletefile --s3-provider="AWS" ":crypt:bucket/key.sql.gz"',
 		);
+	});
+});
+
+describe("getBackupFilesInclude", () => {
+	const date = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T_]*";
+
+	test("this backup's files and its files from before the appName", () => {
+		expect(
+			getBackupFilesInclude({
+				appName: "backup-a",
+				databaseType: "postgres",
+				customName: null,
+			} as never),
+		).toBe(`{backup-a-*,${date}}.{sql.gz,bson.gz,sql.gz.bin,bson.gz.bin}`);
+	});
+
+	test("older files carry the custom name", () => {
+		expect(
+			getBackupFilesInclude({
+				appName: "backup-a",
+				databaseType: "mongo",
+				customName: "daily",
+			} as never),
+		).toBe(
+			`{backup-a-*,${date},daily-${date}}.{sql.gz,bson.gz,sql.gz.bin,bson.gz.bin}`,
+		);
+	});
+
+	test("web-server backups already have a folder of their own", () => {
+		expect(
+			getBackupFilesInclude({
+				appName: "backup-a",
+				databaseType: "web-server",
+			} as never),
+		).toBe("{*.zip,*.zip.bin}");
 	});
 });
 

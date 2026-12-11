@@ -13,6 +13,7 @@ import { readValidDirectory } from "@dokploy/server/wss/utils";
 import { Client } from "ssh2";
 import { WebSocketServer } from "ws";
 import { onGuardedConnection } from "./guard";
+import { hasPlanOverWss } from "./plan";
 import { auditWssConnection } from "./utils";
 
 export const setupDeploymentLogsWebSocketServer = (
@@ -42,6 +43,10 @@ export const setupDeploymentLogsWebSocketServer = (
 		const serverId = url.searchParams.get("serverId");
 		const { user, session } = await validateRequest(req);
 		auditWssConnection(ws, req, { user, session });
+		if (!(await hasPlanOverWss(user, session))) {
+			ws.close(4003, "Subscribe to a plan to use Dokploy");
+			return;
+		}
 
 		// Client may have disconnected during the await; a later close handler would never fire.
 		if (ws.readyState !== ws.OPEN) {

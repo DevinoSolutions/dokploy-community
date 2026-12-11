@@ -186,6 +186,7 @@ export const serverSetup = async (
 		await updateDeploymentStatus(deployment.deploymentId, "done");
 
 		onData?.("\nSetup Server: ✅\n");
+		return true;
 	} catch (err) {
 		console.log(err);
 

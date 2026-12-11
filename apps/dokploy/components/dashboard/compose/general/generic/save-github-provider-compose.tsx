@@ -16,6 +16,7 @@ import {
 	CommandGroup,
 	CommandInput,
 	CommandItem,
+	CommandList,
 } from "@/components/ui/command";
 import {
 	Form,
@@ -31,7 +32,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -295,7 +295,7 @@ export const SaveGithubProviderCompose = ({ composeId }: Props) => {
 												{!repositoriesError && (
 													<CommandEmpty>No repositories found.</CommandEmpty>
 												)}
-												<ScrollArea className="h-96">
+												<CommandList className="max-h-96">
 													<CommandGroup>
 														{repositories?.map((repo) => (
 															<CommandItem
@@ -327,7 +327,7 @@ export const SaveGithubProviderCompose = ({ composeId }: Props) => {
 															</CommandItem>
 														))}
 													</CommandGroup>
-												</ScrollArea>
+												</CommandList>
 											</Command>
 										</PopoverContent>
 									</Popover>
@@ -385,7 +385,7 @@ export const SaveGithubProviderCompose = ({ composeId }: Props) => {
 														Select a repository
 													</span>
 												)}
-												<ScrollArea className="h-96">
+												<CommandList className="max-h-96">
 													{branchesError ? (
 														<span className="block px-3 py-6 text-center text-sm text-destructive">
 															{refusalDescription(branchesError) ??
@@ -416,7 +416,7 @@ export const SaveGithubProviderCompose = ({ composeId }: Props) => {
 															</CommandItem>
 														))}
 													</CommandGroup>
-												</ScrollArea>
+												</CommandList>
 											</Command>
 										</PopoverContent>
 

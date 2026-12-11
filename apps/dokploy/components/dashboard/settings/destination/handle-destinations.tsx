@@ -196,6 +196,10 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 	const encryptionEnabled = form.watch("encryptionEnabled");
 	const filenameEncryption = form.watch("filenameEncryption");
 
+	// Upstream #6211: a stored key (and, in the fork, its salt password) cannot
+	// change, or the backups it encrypted could no longer be restored.
+	const hasStoredKey = !!destination?.encryptionKey;
+
 	const { fields, append, remove } = useFieldArray({
 		control: form.control,
 		name: "additionalFlags",
@@ -232,6 +236,16 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 	}, [form, form.reset, form.formState.isSubmitSuccessful, destination]);
 
 	const onSubmit = async (data: AddDestination) => {
+		if (
+			!hasStoredKey &&
+			data.encryptionEnabled &&
+			(data.encryptionKey ?? "").length < 16
+		) {
+			form.setError("encryptionKey", {
+				message: "The encryption key must be at least 16 characters",
+			});
+			return;
+		}
 		await mutateAsync({
 			provider: data.provider || "",
 			accessKey: data.accessKeyId,
@@ -660,6 +674,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 														<Input
 															type="password"
 															placeholder="Enter or generate a password"
+															disabled={hasStoredKey}
 															{...field}
 														/>
 													</FormControl>
@@ -667,6 +682,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 														type="button"
 														variant="outline"
 														size="icon"
+														disabled={hasStoredKey}
 														onClick={() => {
 															const key = generateEncryptionKey();
 															form.setValue("encryptionKey", key);
@@ -681,8 +697,10 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 												</div>
 												<FormDescription>
 													<KeyRound className="mr-1 inline h-3 w-3" />
-													Main encryption password. Store securely - lost
-													passwords cannot be recovered.
+													Main encryption password, at least 16 characters.
+													Store securely - lost passwords cannot be recovered.
+													{hasStoredKey &&
+														" It cannot be changed once saved, or the backups it encrypted could no longer be restored."}
 												</FormDescription>
 												<FormMessage />
 											</FormItem>
@@ -701,6 +719,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 														<Input
 															type="password"
 															placeholder="Optional but recommended"
+															disabled={hasStoredKey}
 															{...field}
 														/>
 													</FormControl>
@@ -708,6 +727,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 														type="button"
 														variant="outline"
 														size="icon"
+														disabled={hasStoredKey}
 														onClick={() => {
 															const key = generateEncryptionKey();
 															form.setValue("encryptionPassword2", key);

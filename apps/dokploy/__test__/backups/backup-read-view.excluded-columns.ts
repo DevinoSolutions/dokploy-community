@@ -35,6 +35,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"stopGracePeriodSwarm",
 		"ulimitsSwarm",
 		"shmSize",
+		"logDriverSwarm",
 		"updateConfigSwarm",
 	],
 	mysql: [
@@ -65,6 +66,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"stopGracePeriodSwarm",
 		"ulimitsSwarm",
 		"shmSize",
+		"logDriverSwarm",
 		"updateConfigSwarm",
 	],
 	mariadb: [
@@ -95,6 +97,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"stopGracePeriodSwarm",
 		"ulimitsSwarm",
 		"shmSize",
+		"logDriverSwarm",
 		"updateConfigSwarm",
 	],
 	mongo: [
@@ -124,6 +127,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"stopGracePeriodSwarm",
 		"ulimitsSwarm",
 		"shmSize",
+		"logDriverSwarm",
 		"updateConfigSwarm",
 	],
 	redis: [
@@ -151,6 +155,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"stopGracePeriodSwarm",
 		"ulimitsSwarm",
 		"shmSize",
+		"logDriverSwarm",
 		"updateConfigSwarm",
 	],
 	libsql: [
@@ -182,6 +187,7 @@ export const EXCLUDED_COLUMNS: Record<string, readonly string[]> = {
 		"sqldPrimaryUrl",
 		"stopGracePeriodSwarm",
 		"updateConfigSwarm",
+		"logDriverSwarm",
 	],
 	compose: [
 		"autoDeploy",

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type MockCreateServiceOptions = {
 	TaskTemplate?: {
+		LogDriver?: { Name: string; Options?: Record<string, string> };
 		ContainerSpec?: {
 			HealthCheck?: {
 				Test?: string[];
@@ -27,6 +28,7 @@ const {
 	createServiceMock,
 	listTasksMock,
 	getRemoteDockerMock,
+	waitForSwarmServiceUpdateMock,
 } = vi.hoisted(() => {
 	const inspect = vi.fn<() => Promise<never>>();
 	const getService = vi.fn(() => ({ inspect }));
@@ -45,6 +47,7 @@ const {
 		createServiceMock: createService,
 		listTasksMock: listTasks,
 		getRemoteDockerMock: getRemoteDocker,
+		waitForSwarmServiceUpdateMock: vi.fn(async () => undefined),
 	};
 });
 
@@ -72,6 +75,11 @@ vi.mock("@dokploy/server/services/registry", async (importOriginal) => ({
 
 vi.mock("@dokploy/server/utils/servers/remote-docker", () => ({
 	getRemoteDocker: getRemoteDockerMock,
+}));
+
+vi.mock("@dokploy/server/utils/docker/swarm-update", () => ({
+	getSwarmServiceUpdateTimeoutMs: vi.fn(() => 120_000),
+	waitForSwarmServiceUpdate: waitForSwarmServiceUpdateMock,
 }));
 
 vi.mock("@dokploy/server/utils/process/execAsync", async (importOriginal) => ({
@@ -106,6 +114,7 @@ const createApplication = (
 		stopGracePeriodSwarm: 0,
 		shmSize: null,
 		ulimitsSwarm: null,
+		logDriverSwarm: null,
 		serverId: "server-id",
 		...overrides,
 	}) as unknown as ApplicationNested;
@@ -117,6 +126,7 @@ describe("mechanizeDockerContainer", () => {
 		getServiceMock.mockClear();
 		createServiceMock.mockClear();
 		getRemoteDockerMock.mockClear();
+		waitForSwarmServiceUpdateMock.mockReset();
 		listTasksMock.mockReset();
 		// Swarm reports the old and the new task as running.
 		listTasksMock.mockResolvedValue([
@@ -227,6 +237,38 @@ describe("mechanizeDockerContainer", () => {
 		}
 		const [, settings] = call;
 		expect(settings.TaskTemplate?.ContainerSpec).not.toHaveProperty("Ulimits");
+	});
+
+	it("passes LogDriver to TaskTemplate when logDriverSwarm is defined", async () => {
+		const logDriver = {
+			Name: "json-file",
+			Options: { "max-size": "10m", "max-file": "3" },
+		};
+		const application = createApplication({ logDriverSwarm: logDriver });
+
+		await mechanizeDockerContainer(application);
+
+		const call = createServiceMock.mock.calls[0];
+		if (!call) {
+			throw new Error("createServiceMock should have been called once");
+		}
+		const [, settings] = call;
+		expect(settings.TaskTemplate?.LogDriver).toEqual(logDriver);
+	});
+
+	it("omits LogDriver when logDriverSwarm has no driver name", async () => {
+		const application = createApplication({
+			logDriverSwarm: { Options: { "max-size": "10m" } },
+		});
+
+		await mechanizeDockerContainer(application);
+
+		const call = createServiceMock.mock.calls[0];
+		if (!call) {
+			throw new Error("createServiceMock should have been called once");
+		}
+		const [, settings] = call;
+		expect(settings.TaskTemplate).not.toHaveProperty("LogDriver");
 	});
 
 	it("normalizes pasted health check JSON before creating a service", async () => {
@@ -379,6 +421,114 @@ describe("mechanizeDockerContainer", () => {
 
 			expect(updateMock).toHaveBeenCalledTimes(1);
 			expect(updateMock.mock.calls[0]?.[0].Labels).toEqual({});
+		});
+
+		const oldTask = { Spec: { ForceUpdate: 2 }, Status: { State: "running" } };
+
+		it("waits for the new task and fails when Swarm can't place it", async () => {
+			mockExistingService({});
+			listTasksMock.mockResolvedValueOnce([oldTask]).mockResolvedValue([
+				oldTask,
+				{
+					Spec: { ForceUpdate: 3 },
+					Status: {
+						State: "pending",
+						Err: "no suitable node (insufficient resources on 1 node)",
+					},
+				},
+			]);
+
+			await expect(
+				mechanizeDockerContainer(createApplication()),
+			).rejects.toThrow(/insufficient resources/);
+			expect(listTasksMock).toHaveBeenCalledTimes(2);
+			expect(waitForSwarmServiceUpdateMock).not.toHaveBeenCalled();
+		});
+
+		it("stops checking as soon as the new task is placed on a node", async () => {
+			mockExistingService({});
+			listTasksMock.mockResolvedValue([
+				oldTask,
+				{ Spec: { ForceUpdate: 3 }, Status: { State: "assigned" } },
+			]);
+
+			await mechanizeDockerContainer(createApplication());
+
+			expect(listTasksMock).toHaveBeenCalledTimes(2);
+		});
+
+		it("waits for the rollout to finish", async () => {
+			mockExistingService({});
+
+			await mechanizeDockerContainer(createApplication());
+
+			expect(updateMock).toHaveBeenCalledWith(
+				expect.objectContaining({
+					version: 7,
+					TaskTemplate: expect.objectContaining({ ForceUpdate: 3 }),
+				}),
+			);
+			expect(waitForSwarmServiceUpdateMock).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.anything(),
+				{ expectedForceUpdate: 3, previousVersion: 7, timeoutMs: 120_000 },
+			);
+			expect(createServiceMock).not.toHaveBeenCalled();
+		});
+
+		it("fails the deploy when the rollout is rolled back", async () => {
+			mockExistingService({});
+			waitForSwarmServiceUpdateMock.mockRejectedValue(
+				new Error("Swarm service update rolled back"),
+			);
+
+			await expect(
+				mechanizeDockerContainer(createApplication()),
+			).rejects.toThrow("Swarm service update rolled back");
+			expect(createServiceMock).not.toHaveBeenCalled();
+		});
+
+		it("does not create a replacement service when the update fails", async () => {
+			mockExistingService({});
+			updateMock.mockRejectedValueOnce(new Error("update failed"));
+
+			await expect(
+				mechanizeDockerContainer(createApplication()),
+			).rejects.toThrow("update failed");
+			expect(createServiceMock).not.toHaveBeenCalled();
+			expect(waitForSwarmServiceUpdateMock).not.toHaveBeenCalled();
+		});
+
+		it("does not wait when no task was running before the update", async () => {
+			mockExistingService({});
+			listTasksMock.mockResolvedValueOnce([]);
+
+			await mechanizeDockerContainer(createApplication());
+
+			expect(updateMock).toHaveBeenCalledTimes(1);
+			expect(waitForSwarmServiceUpdateMock).not.toHaveBeenCalled();
+		});
+
+		it("still waits when the running tasks cannot be listed", async () => {
+			mockExistingService({});
+			listTasksMock.mockRejectedValueOnce(new Error("listing failed"));
+
+			await mechanizeDockerContainer(createApplication());
+
+			expect(waitForSwarmServiceUpdateMock).toHaveBeenCalledTimes(1);
+		});
+
+		it("does not wait for job services", async () => {
+			mockExistingService({});
+
+			await mechanizeDockerContainer(
+				createApplication({
+					modeSwarm: { ReplicatedJob: { TotalCompletions: 1 } },
+				}),
+			);
+
+			expect(updateMock).toHaveBeenCalledTimes(1);
+			expect(waitForSwarmServiceUpdateMock).not.toHaveBeenCalled();
 		});
 	});
 
@@ -554,5 +704,12 @@ describe("mechanizeDockerContainer", () => {
 			expect(auth).toEqual({ serveraddress: "ghcr.io" });
 			expect(settings?.authconfig).toEqual({ serveraddress: "ghcr.io" });
 		});
+	});
+
+	it("does not wait for the rollout on a first deploy", async () => {
+		await mechanizeDockerContainer(createApplication());
+
+		expect(createServiceMock).toHaveBeenCalledTimes(1);
+		expect(waitForSwarmServiceUpdateMock).not.toHaveBeenCalled();
 	});
 });

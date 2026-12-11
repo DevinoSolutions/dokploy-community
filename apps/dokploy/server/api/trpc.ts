@@ -7,14 +7,11 @@
  * need to use are documented accordingly near the end.
  */
 
+import { IS_CLOUD } from "@dokploy/server/constants";
 // import { getServerAuthSession } from "@/server/auth";
 import { db } from "@dokploy/server/db";
 import { server as serverTable } from "@dokploy/server/db/schema";
-import {
-	hasValidLicense,
-	IS_CLOUD,
-	isInstanceOwner,
-} from "@dokploy/server/index";
+import { hasValidLicense, isInstanceOwner } from "@dokploy/server/index";
 import type { statements } from "@dokploy/server/lib/access-control";
 import {
 	emitAuditEvent,
@@ -39,6 +36,7 @@ import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import superjson from "superjson";
 import { ZodError } from "zod";
+import { hasPlanAccess } from "@/server/utils/billing";
 import {
 	apiKeyRateLimitedMessage,
 	logApiKeyRateLimited,
@@ -356,6 +354,62 @@ export const remoteUnreachableMiddleware = t.middleware(
  */
 const baseProcedure = auditedProcedure.use(remoteUnreachableMiddleware);
 
+const ROUTERS_WITHOUT_PLAN = ["stripe.", "cloudServer.", "sensitiveAction."];
+
+const PATHS_WITHOUT_PLAN = new Set([
+	"user.get",
+	"user.session",
+	"user.getPermissions",
+	"user.haveRootAccess",
+	"user.hasPassword",
+	"user.getInvitations",
+	"user.update",
+	"user.listSessions",
+	"user.revokeSession",
+	"user.listPasskeys",
+	"user.requestAccountDeletionCode",
+	"user.deleteAccount",
+	"organization.all",
+	"organization.one",
+	"organization.active",
+	"organization.setDefault",
+	"whitelabeling.get",
+	"whitelabeling.getPublic",
+	"settings.isCloud",
+	"settings.getDokployVersion",
+	"settings.getPostHogConfig",
+	"licenseKey.haveValidLicenseKey",
+	"project.onboardingStatus",
+	"project.saveOnboardingStep",
+	"project.completeOnboarding",
+	"server.count",
+	"server.withSSHKey",
+]);
+
+// Cloud only: a no-op on self-hosted (the first check returns next()). Built
+// on baseProcedure so the remote-unreachable mapping still covers every
+// procedure.
+const planProcedure = baseProcedure.use(async ({ ctx, path, next }) => {
+	if (
+		!IS_CLOUD ||
+		!ctx.user?.ownerId ||
+		!ctx.session?.activeOrganizationId ||
+		PATHS_WITHOUT_PLAN.has(path) ||
+		ROUTERS_WITHOUT_PLAN.some((router) => path.startsWith(router))
+	) {
+		return next();
+	}
+	if (
+		!(await hasPlanAccess(ctx.user.ownerId, ctx.session.activeOrganizationId))
+	) {
+		throw new TRPCError({
+			code: "FORBIDDEN",
+			message: "Subscribe to a plan in Settings → Billing to use Dokploy",
+		});
+	}
+	return next();
+});
+
 /**
  * Public (unauthenticated) procedure
  *
@@ -373,7 +427,7 @@ export const publicProcedure = baseProcedure;
  *
  * @see https://trpc.io/docs/procedures
  */
-export const protectedProcedure = baseProcedure.use(({ ctx, next }) => {
+export const protectedProcedure = planProcedure.use(({ ctx, next }) => {
 	if (!ctx.session || !ctx.user) {
 		throw new TRPCError({ code: "UNAUTHORIZED" });
 	}
@@ -387,7 +441,7 @@ export const protectedProcedure = baseProcedure.use(({ ctx, next }) => {
 	});
 });
 
-export const cliProcedure = baseProcedure.use(({ ctx, next }) => {
+export const cliProcedure = planProcedure.use(({ ctx, next }) => {
 	if (
 		!ctx.session ||
 		!ctx.user ||
@@ -405,7 +459,7 @@ export const cliProcedure = baseProcedure.use(({ ctx, next }) => {
 	});
 });
 
-export const adminProcedure = baseProcedure.use(({ ctx, next }) => {
+export const adminProcedure = planProcedure.use(({ ctx, next }) => {
 	if (
 		!ctx.session ||
 		!ctx.user ||
@@ -421,6 +475,13 @@ export const adminProcedure = baseProcedure.use(({ ctx, next }) => {
 			// session: { ...ctx.session, user: ctx.user },
 		},
 	});
+});
+
+export const ownerProcedure = adminProcedure.use(({ ctx, next }) => {
+	if (ctx.user.role !== "owner") {
+		throw new TRPCError({ code: "UNAUTHORIZED" });
+	}
+	return next();
 });
 
 /**
@@ -428,7 +489,7 @@ export const adminProcedure = baseProcedure.use(({ ctx, next }) => {
  * Does NOT call the license server on every request; full validation (haveValidLicenseKey)
  * is used in the UI gate and when activating/validating keys.
  */
-export const enterpriseProcedure = baseProcedure.use(async ({ ctx, next }) => {
+export const enterpriseProcedure = planProcedure.use(async ({ ctx, next }) => {
 	if (
 		!ctx.session ||
 		!ctx.user ||

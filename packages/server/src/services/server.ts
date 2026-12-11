@@ -6,13 +6,26 @@ import {
 	organization,
 	server,
 } from "@dokploy/server/db/schema";
+import { cloudServer } from "@dokploy/server/db/schema/cloud-server";
 import { hasValidLicense } from "@dokploy/server/services/proprietary/license-key";
 import { getWebServerSettings } from "@dokploy/server/services/web-server-settings";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
 import type { z } from "zod";
 
 export type Server = typeof server.$inferSelect;
+
+// Cloud servers are billed on their own subscription, so they never count
+// against the plan's server quota. Defined here rather than in cloud-server.ts,
+// which imports this module: the import cycle broke module mocks in tests.
+export const isNotCloudServer = () =>
+	notInArray(
+		server.serverId,
+		db
+			.select({ serverId: cloudServer.serverId })
+			.from(cloudServer)
+			.where(isNotNull(cloudServer.serverId)),
+	);
 
 export const createServer = async (
 	input: z.infer<typeof apiCreateServer>,
@@ -87,6 +100,25 @@ export const findServersByUserId = async (userId: string) => {
 	const servers = orgs.flatMap((org) => org.servers);
 
 	return servers;
+};
+
+export const hasServers = async (organizationId: string) => {
+	const record = await db.query.server.findFirst({
+		where: eq(server.organizationId, organizationId),
+		columns: { serverId: true },
+	});
+	return !!record;
+};
+
+export const findPlanServersByUserId = async (userId: string) => {
+	const orgs = await db.query.organization.findMany({
+		where: eq(organization.ownerId, userId),
+		with: {
+			servers: { where: isNotCloudServer() },
+		},
+	});
+
+	return orgs.flatMap((org) => org.servers);
 };
 
 export const findServersByOrganizationForVectorAgent = async (

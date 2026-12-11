@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@dokploy/server", () => ({
+	isAuditStreamEnabled: vi.fn(() => false),
 	validateRequest: mocks.validateRequest,
 	findAccessibleSandbox: mocks.findAccessibleSandbox,
 	execInSandbox: mocks.execInSandbox,
@@ -20,6 +21,10 @@ vi.mock("@dokploy/server", () => ({
 	emitAuditEvent: vi.fn(),
 	redactAuditValue: (value: unknown) => value,
 	requestAuditFields: () => ({}),
+}));
+// Upstream #6131 plan gate (Dokploy Cloud only): always open here.
+vi.mock("@/server/wss/plan", () => ({
+	hasPlanOverWss: vi.fn(async () => true),
 }));
 vi.mock("@dokploy/server/services/permission", () => ({
 	checkPermission: mocks.checkPermission,

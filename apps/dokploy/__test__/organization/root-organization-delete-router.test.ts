@@ -39,6 +39,8 @@ vi.mock("@dokploy/server/db", () => {
 vi.mock("@dokploy/server/index", () => ({
 	IS_CLOUD: false,
 	assertOrganizationDeletable: mocks.assertOrganizationDeletable,
+	// Cloud Servers (#6131): no cloud server rows on a self-hosted instance.
+	findCloudServersByOrg: vi.fn(async () => []),
 	hasValidLicense: vi.fn(),
 	removeOrganizationNotifications: vi.fn(),
 	removeVectorAgents: vi.fn(),

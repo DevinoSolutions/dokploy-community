@@ -17,6 +17,7 @@ import {
 	CommandGroup,
 	CommandInput,
 	CommandItem,
+	CommandList,
 } from "@/components/ui/command";
 import {
 	Form,
@@ -32,7 +33,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -301,7 +301,7 @@ export const SaveGitlabProvider = ({ applicationId }: Props) => {
 													</span>
 												) : null}
 												<CommandEmpty>No repositories found.</CommandEmpty>
-												<ScrollArea className="h-96">
+												<CommandList className="max-h-96">
 													<CommandGroup>
 														{repositories && repositories.length === 0 && (
 															<CommandEmpty>
@@ -344,7 +344,7 @@ export const SaveGitlabProvider = ({ applicationId }: Props) => {
 															);
 														})}
 													</CommandGroup>
-												</ScrollArea>
+												</CommandList>
 											</Command>
 										</PopoverContent>
 									</Popover>
@@ -402,7 +402,7 @@ export const SaveGitlabProvider = ({ applicationId }: Props) => {
 														Select a repository
 													</span>
 												)}
-												<ScrollArea className="h-96">
+												<CommandList className="max-h-96">
 													<CommandEmpty>No branch found.</CommandEmpty>
 
 													<CommandGroup>
@@ -426,7 +426,7 @@ export const SaveGitlabProvider = ({ applicationId }: Props) => {
 															</CommandItem>
 														))}
 													</CommandGroup>
-												</ScrollArea>
+												</CommandList>
 											</Command>
 										</PopoverContent>
 

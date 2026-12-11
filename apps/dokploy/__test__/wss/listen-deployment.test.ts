@@ -55,6 +55,7 @@ const mockFindDeploymentByLogPath = vi.hoisted(() => vi.fn());
 const mockCheckServiceAccess = vi.hoisted(() => vi.fn());
 const mockFindPreviewDeploymentById = vi.hoisted(() => vi.fn());
 vi.mock("@dokploy/server", () => ({
+	isAuditStreamEnabled: () => false,
 	IS_CLOUD: false,
 	validateRequest: mockValidateRequest,
 	findServerById: mockFindServerById,

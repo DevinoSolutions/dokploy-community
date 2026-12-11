@@ -185,6 +185,11 @@ void app
 			if (IS_CLOUD) {
 				initOnboardingEmailJobs();
 				initInactiveAccountsJob();
+				// Cloud Servers (Dokploy Cloud only): billing/bandwidth crons.
+				const { initCloudServerCrons } = await import(
+					"./utils/cloud-server-billing"
+				);
+				initCloudServerCrons();
 			}
 			initDeploymentCancelAuditPruneCronJob();
 

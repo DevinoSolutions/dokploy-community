@@ -15,7 +15,8 @@
 			"!**/drizzle/**",
 			"!apps/dokploy/__test__/gha-connect/fixtures/**",
 			"!node_modules/**",
-			"!packages/server/package.json"
+			"!packages/server/package.json",
+			"!packages/server/src/utils/digitalocean-api.ts"
 		],
 		"maxSize": 2097152,
 		"experimentalScannerIgnores": [".next", "node_modules", ".docker", "dist"]

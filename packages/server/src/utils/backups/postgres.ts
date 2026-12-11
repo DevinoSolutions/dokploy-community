@@ -35,7 +35,11 @@ export const runPostgresBackup = async (
 		description: "Initializing Backup",
 	});
 	const { prefix } = backup;
-	const backupFileName = getBackupFileName(backup.customName, "sql.gz");
+	const backupFileName = getBackupFileName(
+		backup.customName,
+		"sql.gz",
+		backup.appName,
+	);
 	const bucketDestination = `${normalizeS3Path(prefix)}${backupFileName}`;
 	try {
 		const {

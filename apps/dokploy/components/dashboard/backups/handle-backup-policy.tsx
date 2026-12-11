@@ -21,6 +21,7 @@ import {
 	CommandGroup,
 	CommandInput,
 	CommandItem,
+	CommandList,
 } from "@/components/ui/command";
 import {
 	Dialog,
@@ -46,7 +47,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -379,7 +379,7 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 														className="h-9"
 													/>
 													<CommandEmpty>No projects found.</CommandEmpty>
-													<ScrollArea className="h-64">
+													<CommandList className="max-h-64">
 														<CommandGroup>
 															{projects.map((project) => (
 																<CommandItem
@@ -399,7 +399,7 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 																</CommandItem>
 															))}
 														</CommandGroup>
-													</ScrollArea>
+													</CommandList>
 												</Command>
 											</PopoverContent>
 										</Popover>
@@ -437,7 +437,7 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 														className="h-9"
 													/>
 													<CommandEmpty>No environments found.</CommandEmpty>
-													<ScrollArea className="h-64">
+													<CommandList className="max-h-64">
 														{projects.map((project) => (
 															<CommandGroup
 																key={project.projectId}
@@ -468,7 +468,7 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 																)}
 															</CommandGroup>
 														))}
-													</ScrollArea>
+													</CommandList>
 												</Command>
 											</PopoverContent>
 										</Popover>
@@ -554,26 +554,28 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 													placeholder="Filter service types..."
 													className="h-9"
 												/>
-												<CommandEmpty>No service types.</CommandEmpty>
-												<CommandGroup>
-													{SERVICE_TYPES.map((type) => (
-														<CommandItem
-															value={type}
-															key={type}
-															onSelect={() => toggleServiceType(type)}
-														>
-															{SERVICE_TYPE_LABELS[type]}
-															<CheckIcon
-																className={cn(
-																	"ml-auto h-4 w-4",
-																	serviceTypeFilter.includes(type)
-																		? "opacity-100"
-																		: "opacity-0",
-																)}
-															/>
-														</CommandItem>
-													))}
-												</CommandGroup>
+												<CommandList>
+													<CommandEmpty>No service types.</CommandEmpty>
+													<CommandGroup>
+														{SERVICE_TYPES.map((type) => (
+															<CommandItem
+																value={type}
+																key={type}
+																onSelect={() => toggleServiceType(type)}
+															>
+																{SERVICE_TYPE_LABELS[type]}
+																<CheckIcon
+																	className={cn(
+																		"ml-auto h-4 w-4",
+																		serviceTypeFilter.includes(type)
+																			? "opacity-100"
+																			: "opacity-0",
+																	)}
+																/>
+															</CommandItem>
+														))}
+													</CommandGroup>
+												</CommandList>
 											</Command>
 										</PopoverContent>
 									</Popover>
@@ -628,7 +630,7 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 													className="h-9"
 												/>
 												<CommandEmpty>No destinations found.</CommandEmpty>
-												<ScrollArea className="h-64">
+												<CommandList className="max-h-64">
 													<CommandGroup>
 														{destinations.map((destination) => (
 															<CommandItem
@@ -654,7 +656,7 @@ export const HandleBackupPolicy = ({ backupPolicyId }: Props) => {
 															</CommandItem>
 														))}
 													</CommandGroup>
-												</ScrollArea>
+												</CommandList>
 											</Command>
 										</PopoverContent>
 									</Popover>

@@ -2,6 +2,7 @@ import {
 	getSafeRegistryLoginCommand,
 	type RegistryLoginData,
 } from "@dokploy/server/db/schema";
+import { shEscape } from "@dokploy/server/db/schema/utils";
 import { truncateOutputTail } from "./ExecError";
 import { execAsync, execAsyncRemote } from "./execAsync";
 import { redactSecrets } from "./redactSecrets";
@@ -44,17 +45,34 @@ export const runDockerLogin = async (
 	options?: {
 		/** Lets a deployment cancel stop a remote login. */
 		cancelable?: LoginCancelable;
+		/**
+		 * Ends the login after this many seconds: a local one is killed by
+		 * execAsync, a remote one runs under coreutils `timeout`, so a registry
+		 * that never answers leaves no `docker login` behind.
+		 */
+		timeoutSeconds?: number;
 	},
 ): Promise<void> => {
 	const { command, stdin } = getSafeRegistryLoginCommand(data);
+	const timeoutSeconds = options?.timeoutSeconds;
 	try {
 		if (serverId) {
-			await execAsyncRemote(serverId, command, undefined, {
-				stdin,
-				cancelable: options?.cancelable,
-			});
+			await execAsyncRemote(
+				serverId,
+				timeoutSeconds
+					? `timeout -k 5 ${timeoutSeconds} sh -c ${shEscape(command)}`
+					: command,
+				undefined,
+				{
+					stdin,
+					cancelable: options?.cancelable,
+				},
+			);
 		} else {
-			await execAsync(command, { stdin });
+			await execAsync(
+				command,
+				timeoutSeconds ? { stdin, timeout: timeoutSeconds * 1000 } : { stdin },
+			);
 		}
 	} catch (error) {
 		throw new Error(
