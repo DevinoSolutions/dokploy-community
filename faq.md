@@ -10,7 +10,7 @@ Short answers to common questions about [Dokploy Community Edition](https://dokp
 
 ## What is Dokploy Community Edition?
 
-Dokploy Community Edition is a community fork of Dokploy, the self-hosted platform for deploying applications, databases and Docker Compose stacks. It includes everything in upstream Dokploy v0.31.4 plus features upstream does not have and fixes ported from open upstream PRs, each ported 1:1 with credit to its original author, plus fork-only security hardening.
+Dokploy Community Edition is a community fork of Dokploy, the self-hosted platform for deploying applications, databases and Docker Compose stacks. It includes everything in upstream Dokploy v0.31.5 plus features upstream does not have and fixes ported from open upstream PRs, each ported 1:1 with credit to its original author, plus fork-only security hardening.
 
 [What is different in this fork](https://dokploy-community.devino.ca/)
 
@@ -28,7 +28,7 @@ On a clean Linux server with root access, the same requirements as Dokploy, run 
 curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 
 # a specific version
-export DOKPLOY_VERSION=v0.31.4-community.6
+export DOKPLOY_VERSION=v0.31.5-community.1
 curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 
 # update an existing installation
@@ -41,17 +41,17 @@ Run one docker service update command against the dokploy service on your existi
 
 ```bash
 docker service update \
-  --image ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.6 \
+  --image ghcr.io/devinosolutions/dokploy-community:v0.31.5-community.1 \
   --with-registry-auth \
   dokploy
 ```
 
 ## Can I go back to official Dokploy after switching?
 
-Yes, to the official release the fork is based on, v0.31.4. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.5 to v0.31.11 and would make Dokploy skip them.
+Yes, to the official release the fork is based on, v0.31.5. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.6 to v0.31.11 and would make Dokploy skip them.
 
 ```bash
-docker service update --image dokploy/dokploy:v0.31.4 --with-registry-auth dokploy
+docker service update --image dokploy/dokploy:v0.31.5 --with-registry-auth dokploy
 ```
 
 ## Is the Dokploy Community Edition image multi-arch?
@@ -117,7 +117,7 @@ Yes. The container log viewer has a Send a command box that sends what you type 
 
 ## How does Dokploy Community Edition stay in sync with upstream Dokploy?
 
-The fork merges upstream release tags, so it tracks a tested and published state. Between upstream releases it can also take urgent upstream fixes, such as security fixes, from a pinned upstream canary commit. It diverges only for features that upstream lacks, and when upstream ships an equivalent the fork drops its own version and takes the upstream one. Releases are versioned as the upstream version plus a community release number, for example v0.31.4-community.6.
+The fork merges upstream release tags, so it tracks a tested and published state. Between upstream releases it can also take urgent upstream fixes, such as security fixes, from a pinned upstream canary commit. It diverges only for features that upstream lacks, and when upstream ships an equivalent the fork drops its own version and takes the upstream one. Releases are versioned as the upstream version plus a community release number, for example v0.31.5-community.1.
 
 [Versioning table](https://github.com/DevinoSolutions/dokploy-community#versioning)
 
@@ -137,7 +137,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "What is Dokploy Community Edition?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Dokploy Community Edition is a community fork of Dokploy, the self-hosted platform for deploying applications, databases and Docker Compose stacks. It includes everything in upstream Dokploy v0.31.4 plus features upstream does not have and fixes ported from open upstream PRs, each ported 1:1 with credit to its original author, plus fork-only security hardening."
+        "text": "Dokploy Community Edition is a community fork of Dokploy, the self-hosted platform for deploying applications, databases and Docker Compose stacks. It includes everything in upstream Dokploy v0.31.5 plus features upstream does not have and fixes ported from open upstream PRs, each ported 1:1 with credit to its original author, plus fork-only security hardening."
       }
     },
     {
@@ -169,7 +169,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "Can I go back to official Dokploy after switching?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes, to the official release the fork is based on, v0.31.4. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.5 to v0.31.11 and would make Dokploy skip them."
+        "text": "Yes, to the official release the fork is based on, v0.31.5. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.6 to v0.31.11 and would make Dokploy skip them."
       }
     },
     {
@@ -249,7 +249,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "How does Dokploy Community Edition stay in sync with upstream Dokploy?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The fork merges upstream release tags, so it tracks a tested and published state. Between upstream releases it can also take urgent upstream fixes, such as security fixes, from a pinned upstream canary commit. It diverges only for features that upstream lacks, and when upstream ships an equivalent the fork drops its own version and takes the upstream one. Releases are versioned as the upstream version plus a community release number, for example v0.31.4-community.6."
+        "text": "The fork merges upstream release tags, so it tracks a tested and published state. Between upstream releases it can also take urgent upstream fixes, such as security fixes, from a pinned upstream canary commit. It diverges only for features that upstream lacks, and when upstream ships an equivalent the fork drops its own version and takes the upstream one. Releases are versioned as the upstream version plus a community release number, for example v0.31.5-community.1."
       }
     },
     {
