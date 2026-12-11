@@ -29,7 +29,11 @@ export const runMariadbBackup = async (
 		backup.destinationId,
 		project.organizationId,
 	);
-	const backupFileName = getBackupFileName(backup.customName, "sql.gz");
+	const backupFileName = getBackupFileName(
+		backup.customName,
+		"sql.gz",
+		backup.appName,
+	);
 	const bucketDestination = `${normalizeS3Path(prefix)}${backupFileName}`;
 	const deployment = await createDeploymentBackup({
 		backupId: backup.backupId,

@@ -32,6 +32,7 @@ export const runComposeBackup = async (
 	const backupFileName = getBackupFileName(
 		backup.customName,
 		databaseType === "mongo" ? "bson.gz" : "sql.gz",
+		backup.appName,
 	);
 	const bucketDestination = `${normalizeS3Path(prefix)}${backupFileName}`;
 	const deployment = await createDeploymentBackup({

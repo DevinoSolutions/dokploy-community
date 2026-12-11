@@ -2,6 +2,7 @@ import {
 	ADDITIONAL_FLAG_REGEX,
 	GENERIC_RCLONE_PROVIDER,
 } from "@dokploy/server/db/validations/destination";
+import { isEncrypted } from "@dokploy/server/lib/encryption";
 import { logger } from "@dokploy/server/lib/logger";
 import { trimTrailingSlashes } from "@dokploy/server/utils/integrations/base-url";
 
@@ -122,6 +123,16 @@ export const getBackupFileName = (
 	fixedPrefix?: string,
 ) =>
 	`${[fixedPrefix, customName, getBackupTimestamp()].filter(Boolean).join("-")}.${extension}`;
+
+// files start with the backup's appName; older ones only with the timestamp or custom name
+export const getBackupFilesInclude = (backup: BackupSchedule) => {
+	if (backup.databaseType === "web-server") return "{*.zip,*.zip.bin}";
+	const date = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T_]*";
+	const legacy = backup.customName
+		? `${date},${backup.customName}-${date}`
+		: date;
+	return `{${backup.appName}-*,${legacy}}.{sql.gz,bson.gz,sql.gz.bin,bson.gz.bin}`;
+};
 
 export const normalizeS3Path = (prefix: string) => {
 	// Trim whitespace and remove leading/trailing slashes
@@ -255,6 +266,20 @@ const getCryptEnvVars = async (
 	// (' -> '\''). Callers must prepend these via buildRcloneCommand.
 	const shellQuote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
 
+	// The passwords are stored encrypted (enc:v1:). A value that could not be
+	// decrypted (another ENCRYPTION_KEY) must never become the crypt password:
+	// the backup would be encrypted with the ciphertext, or a restore would
+	// silently fail to decrypt (upstream #6211 refuses the same way).
+	for (const secret of [
+		destination.encryptionKey,
+		destination.encryptionPassword2,
+	]) {
+		if (secret && isEncrypted(secret)) {
+			throw new Error(
+				"The destination encryption password could not be decrypted",
+			);
+		}
+	}
 	const obscuredKey = await obscurePassword(destination.encryptionKey || "");
 	let envVars =
 		`RCLONE_CRYPT_REMOTE=${shellQuote(remoteRoot)}` +

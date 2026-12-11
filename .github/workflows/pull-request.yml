@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       matrix:
-        job: [build, test, typecheck]
+        job: [build, test, test:real, typecheck]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,7 +29,7 @@ jobs:
           cache: "pnpm"
       
       - name: Install Nixpacks
-        if: matrix.job == 'test'
+        if: matrix.job == 'test:real'
         # Download first: `curl | bash` passes when the download fails (bash
         # just runs an empty script), and the echo only printed the version
         # asked for. Check the binary that actually landed.
@@ -40,7 +40,7 @@ jobs:
           PATH="$HOME/.local/bin:$PATH" nixpacks --version | grep -F "$NIXPACKS_VERSION"
 
       - name: Install Railpack
-        if: matrix.job == 'test'
+        if: matrix.job == 'test:real'
         run:  |
           export RAILPACK_VERSION=0.15.4
           curl -fsSL https://railpack.com/install.sh -o "$RUNNER_TEMP/railpack-install.sh"
@@ -48,11 +48,11 @@ jobs:
           PATH="$HOME/.local/bin:$PATH" railpack --version | grep -F "$RAILPACK_VERSION"
       
       - name: Add build tools to PATH
-        if: matrix.job == 'test'
+        if: matrix.job == 'test:real'
         run: echo "$HOME/.local/bin" >> $GITHUB_PATH
       
       - name: Initialize Docker Swarm
-        if: matrix.job == 'test'
+        if: matrix.job == 'test:real'
         run: |
           docker swarm init
           docker network inspect dokploy-network >/dev/null 2>&1 || docker network create --driver overlay dokploy-network
@@ -81,7 +81,9 @@ jobs:
         if: matrix.job != 'build'
       - run: pnpm ${{ matrix.job }}
         env:
-          # The test leg has a Docker daemon and the Postgres above, so the
-          # suites gated on these run here instead of skipping themselves.
-          DOKPLOY_DOCKER_REAL_TESTS: ${{ matrix.job == 'test' && '1' || '' }}
+          # The test:real leg runs the *.real.test.ts suites (Docker, git and
+          # builders for real; upstream split them out at v0.31.8), so the
+          # Docker-gated ones run there. The Postgres race test is a plain
+          # suite and stays on the test leg with the Postgres above.
+          DOKPLOY_DOCKER_REAL_TESTS: ${{ matrix.job == 'test:real' && '1' || '' }}
           DOKPLOY_PG_RACE_ADMIN_URL: ${{ matrix.job == 'test' && 'postgres://postgres:ci-race@127.0.0.1:55432/postgres' || '' }}

@@ -35,7 +35,11 @@ export const runLibsqlBackup = async (
 		description: "Initializing Backup",
 	});
 	const { prefix } = backup;
-	const backupFileName = getBackupFileName(backup.customName, "sql.gz");
+	const backupFileName = getBackupFileName(
+		backup.customName,
+		"sql.gz",
+		backup.appName,
+	);
 	const bucketDestination = `${appName}/${normalizeS3Path(prefix)}${backupFileName}`;
 	try {
 		const {

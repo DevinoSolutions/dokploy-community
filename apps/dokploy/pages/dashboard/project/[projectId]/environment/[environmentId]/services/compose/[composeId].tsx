@@ -162,7 +162,7 @@ const Service = (
 				</title>
 			</Head>
 			<div className="w-full">
-				<Card className="h-full bg-sidebar p-2.5 rounded-xl w-full">
+				<Card className="h-full bg-sidebar p-1.5 sm:p-2.5 rounded-xl w-full">
 					<div className="rounded-xl bg-background shadow-md ">
 						<div className="flex flex-col gap-4">
 							<CardHeader className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between sm:gap-6">
@@ -340,7 +340,7 @@ const Service = (
 								</div>
 							)}
 						</div>
-						<CardContent className="space-y-2 py-8 border-t">
+						<CardContent className="space-y-2 px-3 py-4 sm:px-6 md:py-8 border-t">
 							{data?.server?.serverStatus === "inactive" ? (
 								<div className="flex h-[55vh] border-2 rounded-xl border-dashed p-4">
 									<div className="max-w-3xl mx-auto flex flex-col items-center justify-center self-center gap-3">

@@ -15,6 +15,7 @@ import { sendDockerCleanupNotifications } from "../notifications/docker-cleanup"
 import { execAsync, execAsyncRemote } from "../process/execAsync";
 import { redactRcloneCredentials } from "./redact";
 import {
+	getBackupFilesInclude,
 	getRclonePathAndFlags,
 	normalizeS3Path,
 	scheduleBackup,
@@ -120,9 +121,9 @@ export const keepLatestNBackups = async (
 			normalizeS3Path(backup.prefix),
 		);
 
-		// --include "*.bson.gz" or "*.sql.gz" or "*.zip" ensures nothing else other than the dokploy backup files are touched by rclone
+		// --files-only --include: only this backup's own files are touched by rclone
 		// sort by server mtime: custom names break lexical order
-		const rcloneList = `rclone lsf ${rcloneFlags.join(" ")} --include "*${backup.databaseType === "web-server" ? ".zip" : ".{sql.gz,bson.gz}"}" --format "tp" --use-server-modtime ${quote([backupFilesPath])}`;
+		const rcloneList = `rclone lsf ${rcloneFlags.join(" ")} --files-only --include ${quote([getBackupFilesInclude(backup)])} --format "tp" --use-server-modtime ${quote([backupFilesPath])}`;
 		// when we pipe the above command with this one, we only get the list of files we want to delete
 		const sortAndPickUnwantedBackups = `sort -r | tail -n +$((${backup.keepLatestCount}+1)) | cut -d';' -f2- | xargs -I{}`;
 		// this command deletes the files

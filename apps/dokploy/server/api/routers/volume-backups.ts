@@ -30,6 +30,7 @@ import {
 import { checkServicePermissionAndAccess } from "@dokploy/server/services/permission";
 import { findServerById } from "@dokploy/server/services/server";
 import { isRestorableVolumeName } from "@dokploy/server/services/volume-backups";
+import { redactRcloneCredentials } from "@dokploy/server/utils/backups/redact";
 import {
 	execAsyncRemote,
 	execAsyncStream,
@@ -453,9 +454,12 @@ export const volumeBackupsRouter = createTRPCRouter({
 						emit.next(
 							"🎉 All containers/services have been restarted with the restored volume.",
 						);
-					} catch {
+					} catch (error) {
 						emit.next("");
 						emit.next("❌ Volume restore failed!");
+						if (error instanceof Error) {
+							emit.next(redactRcloneCredentials(error.message));
+						}
 					} finally {
 						emit.complete();
 					}

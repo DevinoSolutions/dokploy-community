@@ -12,6 +12,8 @@ import {
 	createDomain,
 	deleteAllMiddlewares,
 	deprovisionCloudflareForDomains,
+	disableHighAvailability,
+	enableHighAvailability,
 	findApplicationById,
 	findDomainsByApplicationId,
 	findEnvironmentById,
@@ -22,6 +24,8 @@ import {
 	getApplicationStats,
 	getContainerLogs,
 	getForwardAuthSettings,
+	getHighAvailabilityReplicas,
+	getHighAvailabilityStatus,
 	getWebServerSettings,
 	IS_CLOUD,
 	// build-policy hook: narrows a thrown support error to a 400.
@@ -29,6 +33,7 @@ import {
 	mechanizeDockerContainer,
 	readConfig,
 	readRemoteConfig,
+	rebalanceHighAvailability,
 	removeDeployments,
 	removeDirectoryCode,
 	removeMonitoringDirectory,
@@ -1649,6 +1654,76 @@ export const applicationRouter = createTRPCRouter({
 				hostWide,
 			};
 		}),
+	highAvailabilityStatus: protectedProcedure
+		.input(
+			apiFindOneApplication.extend({ workersOnly: z.boolean().optional() }),
+		)
+		.query(async ({ input, ctx }) => {
+			await checkServicePermissionAndAccess(ctx, input.applicationId, {
+				service: ["read"],
+			});
+			return getHighAvailabilityStatus(input.applicationId, input.workersOnly);
+		}),
+
+	highAvailabilityReplicas: protectedProcedure
+		.input(apiFindOneApplication)
+		.query(async ({ input, ctx }) => {
+			await checkServicePermissionAndAccess(ctx, input.applicationId, {
+				service: ["read"],
+			});
+			return getHighAvailabilityReplicas(input.applicationId);
+		}),
+
+	setHighAvailability: protectedProcedure
+		.input(
+			apiFindOneApplication.extend({
+				enabled: z.boolean(),
+				workersOnly: z.boolean().default(false),
+			}),
+		)
+		.mutation(async ({ input, ctx }) => {
+			await checkServicePermissionAndAccess(ctx, input.applicationId, {
+				service: ["create"],
+			});
+			if (input.enabled) {
+				try {
+					await enableHighAvailability(input.applicationId, input.workersOnly);
+				} catch (error) {
+					throw new TRPCError({
+						code: "BAD_REQUEST",
+						message: error instanceof Error ? error.message : String(error),
+					});
+				}
+			} else {
+				await disableHighAvailability(input.applicationId);
+			}
+			const application = await findApplicationById(input.applicationId);
+			await audit(ctx, {
+				action: "update",
+				resourceType: "service",
+				resourceId: application.applicationId,
+				resourceName: application.appName,
+			});
+			return true;
+		}),
+
+	rebalanceHighAvailability: protectedProcedure
+		.input(apiFindOneApplication)
+		.mutation(async ({ input, ctx }) => {
+			await checkServicePermissionAndAccess(ctx, input.applicationId, {
+				deployment: ["create"],
+			});
+			await rebalanceHighAvailability(input.applicationId);
+			const application = await findApplicationById(input.applicationId);
+			await audit(ctx, {
+				action: "update",
+				resourceType: "service",
+				resourceId: application.applicationId,
+				resourceName: application.appName,
+			});
+			return true;
+		}),
+
 	readTraefikConfig: protectedProcedure
 		.input(apiFindOneApplication)
 		.query(async ({ input, ctx }) => {

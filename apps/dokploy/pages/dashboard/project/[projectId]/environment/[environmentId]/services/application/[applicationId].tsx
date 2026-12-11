@@ -14,6 +14,7 @@ import { type ReactElement, useEffect, useState } from "react";
 import { toast } from "sonner";
 import superjson from "superjson";
 import { ShowClusterSettings } from "@/components/dashboard/application/advanced/cluster/show-cluster-settings";
+import { ShowHighAvailability } from "@/components/dashboard/application/advanced/cluster/show-high-availability";
 import { AddCommand } from "@/components/dashboard/application/advanced/general/add-command";
 import { DeployHooks } from "@/components/dashboard/application/advanced/general/deploy-hooks";
 import { ShowPorts } from "@/components/dashboard/application/advanced/ports/show-port";
@@ -130,7 +131,7 @@ const Service = (
 				</title>
 			</Head>
 			<div className="w-full">
-				<Card className="h-full bg-sidebar p-2.5 rounded-xl w-full">
+				<Card className="h-full bg-sidebar p-1.5 sm:p-2.5 rounded-xl w-full">
 					<div className="rounded-xl bg-background shadow-md ">
 						<CardHeader className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between sm:items-center">
 							<div className="flex w-full flex-col min-w-0 sm:w-auto">
@@ -229,7 +230,7 @@ const Service = (
 								</div>
 							</div>
 						</CardHeader>
-						<CardContent className="space-y-2 py-8 border-t">
+						<CardContent className="space-y-2 px-3 py-4 sm:px-6 md:py-8 border-t">
 							{data?.server?.serverStatus === "inactive" ? (
 								<div className="flex h-[55vh] border-2 rounded-xl border-dashed p-4">
 									<div className="max-w-3xl mx-auto flex flex-col items-center justify-center self-center gap-3">
@@ -458,6 +459,7 @@ const Service = (
 													id={applicationId}
 													type="application"
 												/>
+												<ShowHighAvailability applicationId={applicationId} />
 												<ShowClusterSettings
 													id={applicationId}
 													type="application"

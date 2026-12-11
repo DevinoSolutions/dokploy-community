@@ -47,6 +47,7 @@ export * from "./services/domain";
 export * from "./services/environment";
 export * from "./services/external-build";
 export * from "./services/git-provider";
+export * from "./services/high-availability";
 export * from "./services/gitea";
 export * from "./services/github";
 export * from "./services/github-deployments";
