@@ -17,7 +17,7 @@ Open an application or Compose service and go to its **Deployments** tab. The **
 
 The token is the only credential in the address, so treat the whole URL as a secret. Regenerating the token invalidates the old URL, and every provider that still calls it gets `404`.
 
-To use it, turn on **Autodeploy** for the service, then add the URL as a webhook in your provider for push events, with JSON as the content type where the provider asks. An application refuses every call while Autodeploy is off. A Compose service refuses calls that carry a Git provider header while Autodeploy is off, but a plain `POST` to its URL still deploys, which is handy for a script or a CI step.
+To use it, turn on **Autodeploy** for the service, then add the URL as a webhook in your provider for push events, with JSON as the content type where the provider asks. An application refuses every call while Autodeploy is off. A Compose service refuses calls that carry a Git provider header while Autodeploy is off. A plain `POST` without such a header, for example from a script or a CI step, skips the Autodeploy check, but only a Compose service whose source is Raw or GitHub Actions deploys from it. A Compose service with a Git source still compares the branch and the watch paths, so a request that names no branch is answered with `301` Branch Not Match, or Watch Paths Not Match when the service has watch paths.
 
 ## What each provider can send
 
@@ -53,11 +53,11 @@ A deploy that is accepted answers `200` and joins the [deploy queue](https://dok
 
 ## The 25 MB payload limit
 
-The three deploy routes accept request bodies up to 25 MB: the application URL, the Compose URL and the GitHub App endpoint. The GitLab endpoint does not raise the limit. Upstream Dokploy stopped at 1 MB, so a large push, for example one with many commits or changed files, was rejected with HTTP `413`. The service page says so too: payloads up to 25 MB are accepted. The [FAQ](https://dokploy-community.devino.ca/faq/#why-does-my-dokploy-github-webhook-not-trigger-a-deploy-for-large-pushes) has the short version.
+The three deploy routes accept request bodies up to 25 MB: the application URL, the Compose URL and the GitHub App endpoint. The GitLab endpoint does not set a limit of its own. A large push, for example one with many commits or changed files, used to be rejected with HTTP `413` by the default 1 MB limit of Dokploy up to v0.30.10. Official Dokploy raised it to the same 25 MB in v0.31.0, and this edition is based on v0.31.4, so both accept it today. The service page says so too: payloads up to 25 MB are accepted. The [FAQ](https://dokploy-community.devino.ca/faq/#why-does-my-dokploy-github-webhook-not-trigger-a-deploy-for-large-pushes) has the short version.
 
 ## GitHub App connections
 
-When you connect a GitHub App under **Settings, Git**, Dokploy registers `https://<your-dokploy-host>/api/deploy/github` as the webhook, so you do not copy a service URL. The endpoint checks the signature in `x-hub-signature-256` against the webhook secret of the installation and answers `401` when it is missing or wrong. It accepts push and pull request events only, and answers anything else with `400`. It skips a commit whose message contains `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]`. It then deploys every application with Autodeploy on that uses the same repository, owner and branch (or the pushed tag, for services whose trigger type is Tag).
+When you connect a GitHub App under **Settings, Git**, Dokploy registers `https://<your-dokploy-host>/api/deploy/github` as the webhook, so you do not copy a service URL. The endpoint checks the signature in `x-hub-signature-256` against the webhook secret of the installation and answers `401` when it is missing or wrong. It accepts push and pull request events only, and answers anything else with `400`. It skips a commit whose message contains `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]`. It then deploys every application and Compose service with Autodeploy on that uses the same repository, owner and branch (or the pushed tag, for services whose trigger type is Tag).
 
 ## GitLab connections and author authorization
 

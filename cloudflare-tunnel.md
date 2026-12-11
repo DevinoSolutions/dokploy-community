@@ -1,18 +1,18 @@
 ---
 title: "Dokploy Cloudflare Tunnel"
-description: "Publish Dokploy apps through a Cloudflare Tunnel with no open origin ports and protect them with Cloudflare Access, with the Community Edition integration."
+description: "Publish Dokploy apps through a Cloudflare Tunnel with no inbound ports for them and protect them with Cloudflare Access in the Community Edition."
 permalink: /cloudflare-tunnel/
 ---
 
 # Dokploy Cloudflare Tunnel and Access
 
-[Dokploy Community Edition](https://dokploy-community.devino.ca/) can publish an application or Compose domain through a Cloudflare Tunnel and put Cloudflare Access in front of it. The server makes an outbound connection to Cloudflare, so the domain is served without opening inbound ports, and Cloudflare ends TLS at its edge. Upstream Dokploy does not have this feature. This page covers what you need, how to connect Cloudflare, how to publish and protect a domain, what Dokploy creates on the Cloudflare side, and the limits.
+[Dokploy Community Edition](https://dokploy-community.devino.ca/) can publish an application or Compose domain through a Cloudflare Tunnel and put Cloudflare Access in front of it. The server makes an outbound connection to Cloudflare, so the domain does not need inbound ports, and Cloudflare ends TLS at its edge. Dokploy does not close the server's own ports, though, and that matters for Access (see the limits). Official Dokploy, up to v0.31.11, does not have this feature. This page covers what you need, how to connect Cloudflare, how to publish and protect a domain, what Dokploy creates on the Cloudflare side, and the limits.
 
 ## What you need
 
 - A Cloudflare account that holds the DNS zone of the domain you publish.
-- An API token and the Account ID. The token form asks for these permissions: Account, Cloudflare Tunnel; Zone, DNS; Account, Access; and Account, Account Settings (Read). The last one lets the Test connection check confirm access to the account.
-- An owner or admin account in Dokploy. Managing integrations and publishing a domain are admin actions.
+- An API token and the Account ID. The token form asks for these permissions: Account, Cloudflare Tunnel; Zone, DNS; Account, Access; and Account, Account Settings (Read). The last one is named in the form's help text, but the connection test itself only verifies the token and lists the tunnels of the account.
+- An owner or admin account in Dokploy. Managing integrations and explicitly publishing a domain are admin actions. When your organization requires protected domains, a member who adds a domain can also cause it to be published, as described below.
 
 ## Connect your Cloudflare account
 
@@ -20,7 +20,7 @@ permalink: /cloudflare-tunnel/
 2. Enter a **Name**, the **API Token**, the **Account ID** and, optionally, a **Default Tunnel ID**.
 3. Save, then use **Test connection**. It checks that the token is active and lists the tunnels of the account.
 
-The token is write-only: after saving it is never shown again, and leaving the field blank when you edit keeps the stored one. An integration belongs to your organization. You cannot edit or delete one while domains are published through it.
+The token is write-only: after saving it is never shown again, and leaving the field blank when you edit keeps the stored one. An integration belongs to your organization. You cannot delete one, or change its Account ID, while domains are published through it. Other fields stay editable.
 
 ## Publish a domain
 
@@ -56,7 +56,7 @@ Cloudflare Access asks visitors to sign in before they reach the domain.
 
 Dokploy creates a self-hosted Access application named `Dokploy - <host>` with one allow policy that includes those emails and email domains. The domain list then shows **Protected by Cloudflare Access**. The dialog notes that the free Zero Trust plan includes 50 users.
 
-To protect domains by default, edit the integration and open **Access defaults & policy**. You can set a default session duration, default allowed emails and email domains, **Protect new domains by default** and **Require all domains to be protected**. Either switch needs at least one default email or email domain. With protection by default, a new domain is published through the tunnel and gets Access with those defaults.
+To protect domains by default, edit the integration and open **Access defaults & policy**. You can set a default session duration, default allowed emails and email domains, **Protect new domains by default** and **Require all domains to be protected**. Either switch needs at least one default email or email domain. With protection by default, a domain that you create in the domain form is published through the tunnel and gets Access with those defaults, when the integration manages the zone of its host. **Require all domains to be protected** forces this for members only: an owner or admin can still create an unprotected domain. Neither setting changes domains that already exist, nor domains that Dokploy creates for you, such as preview deployments and project imports.
 
 ## Limits
 
@@ -64,11 +64,12 @@ To protect domains by default, edit the integration and open **Access defaults &
 - Dokploy refuses to overwrite a DNS record or a tunnel route it does not manage.
 - The switch is in the domain form of applications and Compose services. The panel's own Server Domain card has no tunnel option.
 - A published domain is reachable from the internet through Cloudflare. If it must stay private, use Access, or see the [private network guide](https://dokploy-community.devino.ca/tailscale/).
+- Access protects the Cloudflare hostname, not the server. Traefik keeps its router for the host, and for a published domain it adds no redirect from HTTP to HTTPS. A request that reaches ports 80 or 443 of the server directly, with that host name, is answered without going through Cloudflare or Access. If the server has a public address, close those ports in your firewall for everything except what you want public.
 - The server needs outbound access to Cloudflare and to pull the `cloudflared` image.
 
 ## Common questions
 
-**Do I need to open ports 80 and 443?** Not for a published domain. The connector dials out to Cloudflare.
+**Do I need to open ports 80 and 443?** Not for a published domain. The connector dials out to Cloudflare. Dokploy does not close them either, so block them in your firewall if the domain must be reachable only through Cloudflare.
 
 **Which certificate does the visitor see?** Cloudflare's. Dokploy does not issue a certificate for a published domain.
 

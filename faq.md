@@ -48,7 +48,7 @@ docker service update \
 
 ## Can I go back to official Dokploy after switching?
 
-Yes. Update the dokploy service back to the official dokploy/dokploy image at the version you want, for example v0.31.4. The extra tables and columns that this fork adds are simply ignored by official Dokploy.
+Yes, to the official release the fork is based on, v0.31.4. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.5 to v0.31.11 and would make Dokploy skip them.
 
 ```bash
 docker service update --image dokploy/dokploy:v0.31.4 --with-registry-auth dokploy
@@ -75,7 +75,7 @@ claude mcp add --transport http --scope user dokploy https://<host>/api/mcp --he
 
 ## Why does my Dokploy GitHub webhook not trigger a deploy for large pushes?
 
-Upstream Dokploy rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy.
+Official Dokploy up to v0.30.10 rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy. Official Dokploy has accepted 25 MB as well since v0.31.0, so a current install of either one handles them.
 
 [Webhook payload limit change on GitHub](https://github.com/DevinoSolutions/dokploy-community/pull/263) and the [deploy webhooks guide](https://dokploy-community.devino.ca/webhooks/)
 
@@ -169,7 +169,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "Can I go back to official Dokploy after switching?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Update the dokploy service back to the official dokploy/dokploy image at the version you want, for example v0.31.4. The extra tables and columns that this fork adds are simply ignored by official Dokploy."
+        "text": "Yes, to the official release the fork is based on, v0.31.4. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.5 to v0.31.11 and would make Dokploy skip them."
       }
     },
     {
@@ -193,7 +193,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "Why does my Dokploy GitHub webhook not trigger a deploy for large pushes?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Upstream Dokploy rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy."
+        "text": "Official Dokploy up to v0.30.10 rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy. Official Dokploy has accepted 25 MB as well since v0.31.0, so a current install of either one handles them."
       }
     },
     {

@@ -43,12 +43,12 @@ A missing, unknown or expired key gets `401 Unauthorized`. JSON bodies larger th
 
 ## Organization and permissions
 
-A key belongs to one organization, the one you picked when you created it. It acts as the member who created it in that organization, so that member's role decides what the key can do. A key from a member with a restricted role is a restricted key. If the member leaves the organization, the key stops working.
+A key belongs to one organization, the one you picked when you created it. It acts as the member who created it in that organization, so that member's role decides what the key can do. A key from a member with a restricted role is a restricted key, and a key from an owner or admin can do everything that role can, including deleting services and reading stored credentials. If the member leaves the organization, the key stops working. Delete the key to cut it off sooner.
 
 ## Expiry, rate limits and usage quotas
 
 - **Expiration** ends the key on its date. Choose Never only for keys you rotate yourself.
-- **Rate Limiting** (off by default on a self-hosted instance) sets a **Time Window** from 1 minute to 1 day and the **Maximum Requests** allowed in it. The window is measured from the key's last request, so a client that polls steadily can still reach the maximum. Poll less often or raise the maximum.
+- **Rate Limiting** (the form leaves it off until you switch it on) sets a **Time Window** from 1 minute to 1 day and the **Maximum Requests** allowed in it. The window is measured from the key's last request, so a client that polls steadily can still reach the maximum. Poll less often or raise the maximum.
 - **Request Limiting** sets a **Total Request Limit** with an optional **Refill Amount** and **Refill Interval**. A key that spends its quota and has no refill schedule is removed.
 
 A key that is over its rate limit, or whose quota is spent but refills, is still a good key. The API answers `429` with a `Retry-After` header (in seconds) and a body such as `{"code": "RATE_LIMITED", "message": "Rate limit exceeded for this API key. Retry in 30s."}`. Wait that long and retry instead of treating it as a lost login.

@@ -17,6 +17,8 @@ export ADVERTISE_ADDR=<your-private-ip>
 curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 ```
 
+`ADVERTISE_ADDR` only sets the address that Docker Swarm advertises. It does not limit where Dokploy listens. The script publishes port 3000 in host mode and Traefik publishes ports 80 and 443, all on every network interface of the host. If the server also has a public IP address, the panel login on port 3000 is served over plain HTTP, and ports 80 and 443 answer, from the internet until a firewall blocks them. For a server that should be private, allow those ports only from your Tailscale or private network in the cloud or host firewall.
+
 The panel is published on port 3000 of the host, so you can open `http://<your-private-ip>:3000`. The **Disable Port 3000** action in the Web Server card (Settings, Web Server) needs a panel domain, and Dokploy only accepts it when you are connected through that domain. Keep the port on until a domain works.
 
 ## Choose how to get HTTPS
@@ -27,7 +29,7 @@ Dokploy's default certificate resolver is `letsencrypt` with the HTTP challenge 
 | --- | --- | --- |
 | Custom certificate | Under **Settings, Certificates**, click **Add Certificate** and enter the certificate and private key. In the domain form choose Certificate Provider **None**. Traefik serves the certificate whose CN or SAN matches the host, chosen by SNI. | Dokploy stores what you upload. You obtain and replace the certificate. |
 | Custom resolver | Choose **Custom** and enter a **Custom Certificate Resolver**, or pick a resolver from the list. The list shows the resolvers found in the `traefik.yml` of the server. | Dokploy does not create or check the resolver. You define it in Traefik, and whether it works depends on that configuration. |
-| Cloudflare Tunnel | Publish the domain through a Cloudflare Tunnel. TLS ends at Cloudflare and the server needs no inbound ports. | The domain becomes public through Cloudflare. See the [Cloudflare Tunnel guide](https://dokploy-community.devino.ca/cloudflare-tunnel/). |
+| Cloudflare Tunnel | Publish the domain through a Cloudflare Tunnel. TLS ends at Cloudflare. The connector opens an outbound connection, so the tunnel traffic needs no inbound port. Dokploy does not close ports 80 and 443 for you. | The domain becomes public through Cloudflare. See the [Cloudflare Tunnel guide](https://dokploy-community.devino.ca/cloudflare-tunnel/). |
 
 The **DNS Providers** page under Settings can create DNS records at Cloudflare, AWS Route53, Porkbun, Infomaniak and OVHcloud. It does not request certificates, and nothing in Dokploy turns a DNS provider into an ACME resolver. Dokploy does not issue wildcard certificates automatically either: the wildcard domain settings say that a true wildcard certificate needs the DNS challenge and is not configured automatically.
 
@@ -53,10 +55,10 @@ For the ordinary push webhooks of GitHub, GitLab, Gitea and Bitbucket, the panel
 
 ## Common questions
 
-**Can I run Dokploy only on my tailnet?** Yes for the panel and for services that you reach over HTTP or with your own certificates. HTTPS from Let's Encrypt needs a different route, as described above.
+**Can I run Dokploy only on my tailnet?** Yes for the panel and for services that you reach over HTTP or with your own certificates, as long as your firewall keeps the published ports private. HTTPS from Let's Encrypt needs a different route, as described above.
 
 **Is there a Tailscale certificate option?** No. Upload the certificate under Settings, Certificates and use Certificate Provider None.
 
-**What about running without public inbound ports?** Use a Cloudflare Tunnel for the domains that should be public, and keep the rest private.
+**What about running without public inbound ports?** Use a Cloudflare Tunnel for the domains that should be public, and block the other ports in your firewall. Dokploy leaves ports 80 and 443 published on the host.
 
 See also the [FAQ](https://dokploy-community.devino.ca/faq/), the [documentation index](https://dokploy-community.devino.ca/docs/) and the [home page](https://dokploy-community.devino.ca/).

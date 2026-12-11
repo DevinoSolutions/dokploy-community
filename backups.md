@@ -34,12 +34,12 @@ Applications and Compose services have a **Volume Backups** tab. Click **Add Vol
 
 ## Back up Dokploy itself
 
-Under **Settings, Web Server**, the **Backups** card at the bottom creates a backup of the Dokploy server. It contains a dump of the `dokploy` database and a copy of the Dokploy base path, zipped as `webserver-backup-<timestamp>.zip`. The switch **Include encryption key** stores the encryption key in the archive so environment variables can be restored on a new server. Anyone who can read the archive can then decrypt them. The same backup is on the **Instance** tab of the Backup Center. Managing it is limited to owners and admins.
+Under **Settings, Web Server**, the **Backups** card creates a backup of the Dokploy server. It contains a dump of the `dokploy` database and a copy of the Dokploy base path, zipped as `webserver-backup-<timestamp>.zip`. The switch **Include encryption key** stores the encryption key in the archive so environment variables can be restored on a new server. Anyone who can read the archive can then decrypt them. The same backup is on the **Instance** tab of the Backup Center. Managing it is limited to owners and admins.
 
 ## Restore
 
 - **A database.** On the service's Backups tab click **Restore Backup**, choose the destination, search for a file (the list shows up to 100), and enter the database name. The database must be running. PostgreSQL restores with `pg_restore --clean --if-exists` and MongoDB with `mongorestore --drop`, so existing data is replaced. In the Backup Center you confirm twice and type the database name.
-- **A volume.** On the Volume Backups tab click **Restore Volume Backup**. Dokploy creates a missing volume and restores into it. It refuses a volume that is in use, so stop its containers first.
+- **A volume.** On the Volume Backups tab click **Restore Volume Backup**. Dokploy creates a missing volume and restores into it. If the volume exists and no container uses it, Dokploy deletes that volume and restores into a fresh one, so its current contents are lost. It refuses a volume that any container still mounts, stopped containers included, and lists those containers instead. Remove them first.
 - **Dokploy itself.** A web server restore needs a zip made by Dokploy. It wipes the base path, drops the `dokploy` database and restores the dump. Only owners and admins can run it.
 
 ## Backup policies and the Backup Center
@@ -61,7 +61,7 @@ The REST API has `/api/backup.manualBackupPostgres` and the matching calls for t
 
 ## Limits
 
-- A policy takes database dumps of PostgreSQL, MySQL, MariaDB, MongoDB and LibSQL services only. Applications, Redis and Compose services get volume backups.
+- A policy takes database dumps of PostgreSQL, MySQL, MariaDB, MongoDB and LibSQL services only. Applications, Redis and Compose services have no dump, so a policy covers them with volume backups, and it adds volume backups for the databases too when you switch them on.
 - SFTP and FTP destinations are not encrypted by Dokploy, and downloads from the Backup Files dialog work for unencrypted S3 destinations only.
 - Backups run on your servers and destinations. Dokploy does not store them for you.
 

@@ -429,6 +429,10 @@ describe("pages site: repository files", () => {
 			expect(answer).toMatch(/1 MB/);
 			expect(answer).toMatch(/25 MB/);
 			expect(answer).toMatch(/413/);
+			// Official Dokploy has had the same 25 MB limit since v0.31.0 (not
+			// only the fork), so the answer must not present it as fork-only.
+			expect(answer).toContain("up to v0.30.10");
+			expect(answer).toContain("since v0.31.0");
 			for (const route of [
 				"apps/dokploy/pages/api/deploy/[refreshToken].ts",
 				"apps/dokploy/pages/api/deploy/compose/[refreshToken].ts",
@@ -633,7 +637,12 @@ describe("pages site: repository files", () => {
 				expect(versions.length).toBeGreaterThan(0);
 				for (const version of versions) expect(version).toBe(baseVersion);
 			}
-			expect(read("faq.md")).toContain(`for example ${baseVersion}.`);
+			// The fork's latest migrations are newer than the ones in official
+			// v0.31.5 to v0.31.11, so only the base version is a safe way back.
+			expect(read("faq.md")).toContain(`the fork is based on, ${baseVersion}.`);
+			expect(read("dokploy-vs-community.md")).toContain(
+				`the version the fork is based on, ${baseVersion}.`,
+			);
 		});
 	});
 
@@ -1130,6 +1139,13 @@ describe("pages site: repository files", () => {
 			expect(constants).toContain("1024 * 1024 * 1024");
 			expect(body).toContain("10 MB");
 			expect(body).toContain("1 GB");
+			// The form sends rateLimitEnabled false until the switch is on, and a
+			// key created through the API without the field uses the plugin default.
+			expect(form).toContain("rateLimitEnabled: false");
+			expect(body).toContain("the form leaves it off");
+			expect(body).not.toContain("off by default on a self-hosted instance");
+			// A key acts as its member, so an admin key can do what an admin can.
+			expect(body).toContain("a key from an owner or admin can do everything");
 		});
 
 		it("the webhooks guide states the 25 MB limit, the URL shapes and the provider checks", () => {
@@ -1163,6 +1179,29 @@ describe("pages site: repository files", () => {
 			expect(body).toContain("Developer role (access level 30)");
 			expect(body).toContain("Branch Not Match");
 			expect(body).toContain("Watch Paths Not Match");
+			// Official Dokploy accepts 25 MB since v0.31.0: the page must say so.
+			expect(body).toContain("v0.30.10");
+			expect(body).toContain("in v0.31.0");
+			expect(body).not.toContain("Upstream Dokploy stopped at 1 MB");
+			// A plain POST skips the Autodeploy check only for services without a
+			// Git source; a Git source still compares the branch.
+			const compose = read(
+				"apps/dokploy/pages/api/deploy/compose/[refreshToken].ts",
+			);
+			expect(compose).toContain(
+				"const fromGitProvider = isGitProviderWebhook(",
+			);
+			expect(compose).toContain('"git"');
+			expect(compose).toContain(
+				'res.status(301).json({ message: "Branch Not Match" })',
+			);
+			expect(body).toContain("Raw or GitHub Actions");
+			expect(body).toContain("Git source still compares the branch");
+			// The GitHub App endpoint deploys Compose services as well.
+			expect(read("apps/dokploy/pages/api/deploy/github.ts")).toContain(
+				"db.query.compose.findMany",
+			);
+			expect(body).toContain("every application and Compose service");
 		});
 
 		it("the Tailscale guide matches the install script, the domain form and the wildcard note", () => {
@@ -1184,6 +1223,20 @@ describe("pages site: repository files", () => {
 				),
 			).toContain("Tailscale");
 			expect(body).toContain("Deploy from GitHub Deployments");
+			// ADVERTISE_ADDR is only the Swarm address: the ports are published on
+			// every interface, which the page must warn about.
+			const install = read("install.sh");
+			expect(install).toContain(
+				"--publish published=3000,target=3000,mode=host",
+			);
+			expect(install).toContain("-p 80:80/tcp");
+			expect(install).toContain("-p 443:443/tcp");
+			expect(install).toContain("-e ADVERTISE_ADDR=$advertise_addr");
+			expect(body).toContain(
+				"only sets the address that Docker Swarm advertises",
+			);
+			expect(body).toContain("on every network interface of the host");
+			expect(body).toContain("Dokploy does not close ports 80 and 443 for you");
 		});
 
 		it("the Cloudflare Tunnel guide matches the connector, route and DNS record the code creates", () => {
@@ -1218,6 +1271,43 @@ describe("pages site: repository files", () => {
 				"Cloudflare Tunnel & Access",
 			);
 			expect(body).toContain("**Settings, Cloudflare Tunnel & Access**");
+			// The connection test only verifies the token and lists the tunnels.
+			const cloudflareService = read(
+				"packages/server/src/services/cloudflare.ts",
+			);
+			expect(cloudflareService).toContain("await verifyToken(input.apiToken);");
+			expect(cloudflareService).toContain("await listTunnels(");
+			expect(body).toContain(
+				"the connection test itself only verifies the token and lists the tunnels",
+			);
+			// Only deleting and changing the account are blocked while published.
+			const router = read("apps/dokploy/server/api/routers/cloudflare.ts");
+			expect(router).toContain("Cannot delete this Cloudflare integration");
+			expect(router).toContain("Cannot change the Cloudflare account while");
+			expect(body).toContain(
+				"or change its Account ID, while domains are published",
+			);
+			expect(body).not.toContain("You cannot edit or delete one");
+			// Protection by default applies on interactive create, members only
+			// are forced, and Traefik keeps its router (no HTTP redirect) so
+			// Access does not cover a direct hit on the origin ports.
+			const domainRouter = read("apps/dokploy/server/api/routers/domain.ts");
+			expect(domainRouter).toContain(
+				"integration.requireProtectedDomains && !isAdmin",
+			);
+			expect(domainRouter).toContain("deliberately bypasses auto-protect");
+			expect(body).toContain("forces this for members only");
+			expect(body).toContain("nor domains that Dokploy creates for you");
+			expect(read("packages/server/src/utils/traefik/domain.ts")).toContain(
+				"!domain.publishToCloudflare",
+			);
+			expect(body).toContain(
+				"Access protects the Cloudflare hostname, not the server",
+			);
+			expect(body).toContain("Dokploy does not close them either");
+			expect(body).toContain(
+				"Official Dokploy, up to v0.31.11, does not have this feature",
+			);
 		});
 
 		it("the backups guide matches the backup forms, the default concurrency and the restore commands", () => {
@@ -1244,6 +1334,24 @@ describe("pages site: repository files", () => {
 			).toContain("Browse backups in the bucket");
 			expect(body).toContain("**Browse backups in the bucket**");
 			expect(body).toContain("It does not test a restore");
+			// A volume restore deletes an existing unused volume and refuses any
+			// container, stopped ones included.
+			const volumeRestore = read(
+				"packages/server/src/utils/volume-backups/restore.ts",
+			);
+			expect(volumeRestore).toContain("docker volume rm ${volumeName} --force");
+			expect(volumeRestore).toContain('docker ps -a --filter "volume=');
+			expect(body).toContain(
+				"Dokploy deletes that volume and restores into a fresh one",
+			);
+			expect(body).toContain("stopped containers included");
+			// Dump policies cover five database kinds; the rest get volumes only.
+			const policy = read("packages/server/src/services/backup-policy.ts");
+			expect(policy).toContain("export const DUMP_SERVICE_TYPES = [");
+			expect(policy).toContain("compose is covered via volumes only");
+			expect(body).toContain(
+				"have no dump, so a policy covers them with volume backups",
+			);
 		});
 
 		it("the comparison guide matches the README base version, the licence files and the error reporting opt-out", () => {
@@ -1261,6 +1369,27 @@ describe("pages site: repository files", () => {
 			expect(body).toContain(
 				`](${SITE}/faq/#can-i-go-back-to-official-dokploy-after-switching)`,
 			);
+			// Version-qualified claims about official Dokploy: it is ahead of the
+			// fork, has the 25 MB webhook limit (v0.31.0) and backup encryption
+			// (v0.31.8), and a fork database skips its newer migrations.
+			expect(body).toContain("v0.31.11");
+			expect(body).toContain("in v0.31.0");
+			expect(body).toContain("in v0.31.8");
+			expect(body).not.toContain("webhook) limit of 25 MB");
+			expect(body).not.toMatch(
+				/encryption at rest with rclone crypt, and SFTP/,
+			);
+			expect(body).toContain("timestamp order");
+			const journal = JSON.parse(
+				read("apps/dokploy/drizzle/meta/_journal.json"),
+			) as { entries: { when: number }[] };
+			// The newest official migration of v0.31.5 to v0.31.11 (0213) is
+			// older than the fork's newest one, which is why going back to a
+			// newer release is unsafe.
+			const OFFICIAL_V03111_LAST_MIGRATION_WHEN = 1796399572168;
+			expect(
+				Math.max(...journal.entries.map((entry) => entry.when)),
+			).toBeGreaterThan(OFFICIAL_V03111_LAST_MIGRATION_WHEN);
 		});
 	});
 
