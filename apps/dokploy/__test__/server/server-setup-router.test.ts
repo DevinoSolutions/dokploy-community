@@ -74,7 +74,7 @@ const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 beforeEach(() => {
 	vi.mocked(audit).mockClear();
 	vi.mocked(serverSetup).mockReset();
-	vi.mocked(serverSetup).mockImplementation(async () => {});
+	vi.mocked(serverSetup).mockImplementation(async () => true);
 	consoleError.mockClear();
 });
 
@@ -153,6 +153,7 @@ describe("server.setupWithLogs", () => {
 	it("audits a successful setup", async () => {
 		vi.mocked(serverSetup).mockImplementation(async (_serverId, onData) => {
 			onData?.("\nSetup Server: ✅\n");
+			return true;
 		});
 
 		const logs = await collect();

@@ -1,42 +1,34 @@
-import { createDecipheriv } from "node:crypto";
 import type { Destination } from "@dokploy/server/services/destination";
 import { redactRcloneCredentials } from "@dokploy/server/utils/backups/redact";
 import {
-	getDownloadRemote,
-	getRcloneFlags,
+	buildRcloneRcatCommand,
+	getRclonePathAndFlags,
 	getS3Credentials,
-	getUploadRemote,
 } from "@dokploy/server/utils/backups/utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-	execAsync: vi.fn(),
-	execAsyncRemote: vi.fn(),
-}));
+/**
+ * Upstream #6211 (encrypted S3 backups) on the fork's rclone crypt pipeline:
+ * the whole destination goes through `:crypt:` once encryption is on, the
+ * passwords travel as RCLONE_CRYPT_* environment variables (never argv), and
+ * a password that is still stored encrypted (enc:v1:, another ENCRYPTION_KEY)
+ * is refused instead of becoming the crypt password.
+ */
 
-vi.mock("@dokploy/server/utils/process/execAsync", async (importOriginal) => ({
+vi.mock("node:child_process", async (importOriginal) => ({
 	...(await importOriginal<object>()),
-	execAsync: mocks.execAsync,
-	execAsyncRemote: mocks.execAsyncRemote,
+	// `rclone obscure <password>`: a recognizable stand-in for the real output.
+	execFile: vi.fn(
+		(
+			_file: string,
+			args: string[],
+			callback: (
+				error: Error | null,
+				result: { stdout: string; stderr: string },
+			) => void,
+		) => callback(null, { stdout: `obscured(${args[1]})\n`, stderr: "" }),
+	),
 }));
-
-const RCLONE_OBSCURE_KEY = Buffer.from(
-	"9c935b48730a554d6bfd7c63c886a92bd390198eb8128afbf4de162b8b95f638",
-	"hex",
-);
-
-const reveal = (obscured: string) => {
-	const data = Buffer.from(obscured, "base64url");
-	const decipher = createDecipheriv(
-		"aes-256-ctr",
-		RCLONE_OBSCURE_KEY,
-		data.subarray(0, 16),
-	);
-	return Buffer.concat([
-		decipher.update(data.subarray(16)),
-		decipher.final(),
-	]).toString();
-};
 
 const destination = (overrides: Partial<Destination> = {}) =>
 	({
@@ -52,188 +44,89 @@ const destination = (overrides: Partial<Destination> = {}) =>
 		additionalFlags: [],
 		encryptionEnabled: false,
 		encryptionKey: null,
+		encryptionPassword2: null,
+		filenameEncryption: "off",
+		directoryNameEncryption: false,
 		createdAt: new Date(),
 		...overrides,
 	}) as Destination;
 
 const KEY = "0123456789abcdef-key";
 
-describe("getUploadRemote", () => {
-	it("writes plain when encryption is off, even with a stored key", () => {
-		expect(
-			getUploadRemote(destination({ encryptionKey: KEY }), "app/x.sql.gz"),
-		).toBe(":s3:bucket/app/x.sql.gz");
-	});
-
-	it("writes through crypt when encryption is on", () => {
-		expect(
-			getUploadRemote(
-				destination({ encryptionEnabled: true, encryptionKey: KEY }),
-				"app/x.sql.gz",
-			),
-		).toBe(":crypt:app/x.sql.gz");
-	});
-});
-
-describe("getDownloadRemote", () => {
-	it("reads plain files raw whatever the destination state", () => {
-		expect(
-			getDownloadRemote(
-				destination({ encryptionEnabled: true, encryptionKey: KEY }),
-				"app/x.sql.gz",
-			),
-		).toBe(":s3:bucket/app/x.sql.gz");
-	});
-
-	it("reads .bin files through crypt without the suffix", () => {
-		expect(
-			getDownloadRemote(
-				destination({ encryptionKey: KEY }),
-				"app/x.sql.gz.bin",
-			),
-		).toBe(":crypt:app/x.sql.gz");
-	});
-
-	it("fails clearly on a .bin file without a key", () => {
-		expect(() => getDownloadRemote(destination(), "app/x.sql.gz.bin")).toThrow(
-			"This backup is encrypted and the destination has no encryption key",
-		);
-	});
-});
-
-describe("getRcloneFlags", () => {
-	it("refuses to encrypt without a key", () => {
-		expect(() => getRcloneFlags(destination(), ":crypt:app/x.sql.gz")).toThrow(
-			"The destination has no encryption key",
-		);
-	});
-
-	it("adds the crypt flags with an obscured password", () => {
+describe("getRclonePathAndFlags with destination encryption", () => {
+	it("writes plain when encryption is off, even with a stored key", async () => {
 		const dest = destination({ encryptionKey: KEY });
-		const flags = getRcloneFlags(dest, ":crypt:app/x.sql.gz");
-		const [remote, password, filenames] = flags.slice(
-			getS3Credentials(dest).length,
+		await expect(getRclonePathAndFlags(dest, "app/x.sql.gz")).resolves.toEqual(
+			{
+				flags: getS3Credentials(dest),
+				path: ":s3:bucket/app/x.sql.gz",
+				envVars: "",
+			},
 		);
-		expect(remote?.replace(/\\/g, "")).toBe("--crypt-remote=:s3:bucket");
-		expect(reveal(password?.replace("--crypt-password=", "") ?? "")).toBe(KEY);
-		expect(filenames).toBe("--crypt-filename-encryption=off");
-		expect(flags).not.toContain("--log-level ERROR");
 	});
 
-	it("refuses a key that could not be decrypted", () => {
-		expect(() =>
-			getRcloneFlags(
-				destination({ encryptionKey: "enc:v1:AAAA" }),
-				":crypt:app/x.sql.gz",
+	it("writes through crypt with the passwords in the environment", async () => {
+		const result = await getRclonePathAndFlags(
+			destination({ encryptionEnabled: true, encryptionKey: KEY }),
+			"app/x.sql.gz",
+		);
+		expect(result.path).toBe(":crypt:app/x.sql.gz");
+		expect(result.envVars).toContain("RCLONE_CRYPT_REMOTE=':s3:bucket'");
+		expect(result.envVars).toContain(`RCLONE_CRYPT_PASSWORD='obscured(${KEY})'`);
+		expect(result.flags.join(" ")).not.toContain(KEY);
+	});
+
+	it("refuses a key that could not be decrypted", async () => {
+		await expect(
+			getRclonePathAndFlags(
+				destination({ encryptionEnabled: true, encryptionKey: "enc:v1:AAAA" }),
+				"app/x.sql.gz",
 			),
-		).toThrow("The destination encryption key could not be decrypted");
+		).rejects.toThrow(
+			"The destination encryption password could not be decrypted",
+		);
 	});
 
-	it("keeps plain paths on the exact S3 flags, even with a broken key", () => {
-		const dest = destination({ encryptionKey: "enc:v1:AAAA" });
-		expect(getRcloneFlags(dest, ":s3:bucket/app/x.sql.gz")).toEqual(
-			getS3Credentials(dest),
+	it("refuses a second password that could not be decrypted", async () => {
+		await expect(
+			getRclonePathAndFlags(
+				destination({
+					encryptionEnabled: true,
+					encryptionKey: KEY,
+					encryptionPassword2: "enc:v1:BBBB",
+				}),
+				"app/x.sql.gz",
+			),
+		).rejects.toThrow(
+			"The destination encryption password could not be decrypted",
 		);
+	});
+
+	it("keeps plain destinations working with a broken stored key", async () => {
+		const result = await getRclonePathAndFlags(
+			destination({ encryptionKey: "enc:v1:AAAA" }),
+			"app/x.sql.gz",
+		);
+		expect(result.path).toBe(":s3:bucket/app/x.sql.gz");
+		expect(result.envVars).toBe("");
 	});
 });
 
 describe("redactRcloneCredentials", () => {
-	it("redacts the obscured crypt password", () => {
-		const flags = getRcloneFlags(
-			destination({ encryptionKey: KEY }),
-			":crypt:app/x.sql.gz",
+	it("redacts the crypt passwords of an encrypted upload", async () => {
+		const { flags, path, envVars } = await getRclonePathAndFlags(
+			destination({
+				encryptionEnabled: true,
+				encryptionKey: KEY,
+				encryptionPassword2: "second-salt-password",
+			}),
+			"app/x.sql.gz",
 		);
-		const password = flags
-			.find((flag) => flag.startsWith("--crypt-password="))
-			?.replace("--crypt-password=", "");
 		const redacted = redactRcloneCredentials(
-			`rclone rcat ${flags.join(" ")} :crypt:app/x.sql.gz`,
+			buildRcloneRcatCommand(flags, path, envVars),
 		);
-		expect(redacted).not.toContain(password);
-		expect(redacted).toContain('--crypt-password="[REDACTED]"');
-	});
-});
-
-describe("mongo restore of an encrypted backup", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.execAsync.mockResolvedValue({ stdout: "", stderr: "" });
-	});
-
-	const mongo = {
-		appName: "mongo-app",
-		databaseUser: "user",
-		databasePassword: "pass",
-		serverId: null,
-	} as never;
-
-	it("gunzips the decrypted file name, not the .bin one", async () => {
-		const { restoreMongoBackup } = await import(
-			"@dokploy/server/utils/restore/mongo"
-		);
-		await restoreMongoBackup(
-			mongo,
-			destination({ encryptionKey: KEY }),
-			{
-				databaseName: "db",
-				backupFile: "mongo-app/app-2026.bson.gz.bin",
-			} as never,
-			() => {},
-		);
-		const command = (mocks.execAsync.mock.calls[0]?.[0] as string).replace(
-			/\\/g,
-			"",
-		);
-		expect(command).toContain(" :crypt:mongo-app/app-2026.bson.gz /tmp");
-		expect(command).toContain("gunzip -f app-2026.bson.gz &&");
-		expect(command).not.toContain("bson.gz.bin");
-	});
-
-	it("does the same for compose backups with mongo metadata", async () => {
-		const { restoreComposeBackup } = await import(
-			"@dokploy/server/utils/restore/compose"
-		);
-		await restoreComposeBackup(
-			{
-				appName: "compose-app",
-				serverId: null,
-				composeType: "docker-compose",
-			} as never,
-			destination({ encryptionKey: KEY }),
-			{
-				databaseName: "db",
-				databaseType: "mongo",
-				backupFile: "compose-app_mongo/app-2026.bson.gz.bin",
-				metadata: {
-					serviceName: "mongo",
-					mongo: { databaseUser: "user", databasePassword: "pass" },
-				},
-			} as never,
-			() => {},
-		);
-		const command = (mocks.execAsync.mock.calls[0]?.[0] as string).replace(
-			/\\/g,
-			"",
-		);
-		expect(command).toContain("gunzip -f app-2026.bson.gz &&");
-		expect(command).not.toContain("bson.gz.bin");
-	});
-
-	it("leaves plain mongo backups untouched", async () => {
-		const { restoreMongoBackup } = await import(
-			"@dokploy/server/utils/restore/mongo"
-		);
-		await restoreMongoBackup(
-			mongo,
-			destination({ encryptionEnabled: true, encryptionKey: KEY }),
-			{ databaseName: "db", backupFile: "mongo-app/app-2026.bson.gz" } as never,
-			() => {},
-		);
-		const command = (mocks.execAsync.mock.calls[0]?.[0] as string).replace(
-			/\\/g,
-			"",
-		);
-		expect(command).toContain(":s3:bucket/mongo-app/app-2026.bson.gz");
-		expect(command).not.toContain("--crypt-");
+		expect(redacted).not.toContain(KEY);
+		expect(redacted).not.toContain("second-salt-password");
+		expect(redacted).toContain("RCLONE_CRYPT_PASSWORD='[REDACTED]'");
 	});
 });

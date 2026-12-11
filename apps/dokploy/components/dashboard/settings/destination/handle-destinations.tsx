@@ -239,7 +239,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 		if (
 			!hasStoredKey &&
 			data.encryptionEnabled &&
-			data.encryptionKey.length < 16
+			(data.encryptionKey ?? "").length < 16
 		) {
 			form.setError("encryptionKey", {
 				message: "The encryption key must be at least 16 characters",

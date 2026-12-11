@@ -252,7 +252,7 @@ describe("mechanizeDockerContainer", () => {
 		if (!call) {
 			throw new Error("createServiceMock should have been called once");
 		}
-		const [settings] = call;
+		const [, settings] = call;
 		expect(settings.TaskTemplate?.LogDriver).toEqual(logDriver);
 	});
 
@@ -267,7 +267,7 @@ describe("mechanizeDockerContainer", () => {
 		if (!call) {
 			throw new Error("createServiceMock should have been called once");
 		}
-		const [settings] = call;
+		const [, settings] = call;
 		expect(settings.TaskTemplate).not.toHaveProperty("LogDriver");
 	});
 

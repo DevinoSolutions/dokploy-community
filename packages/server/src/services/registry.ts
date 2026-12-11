@@ -125,7 +125,7 @@ export const loginOrganizationRegistries = async (
 				serverId,
 			);
 		} catch (error) {
-			const reason = [entry.password, entry.awsSecretAccessKey].reduce(
+			const reason = [entry.password, entry.awsSecretAccessKey].reduce<string>(
 				(text, secret) => (secret ? text.split(secret).join("***") : text),
 				errorText(error),
 			);
