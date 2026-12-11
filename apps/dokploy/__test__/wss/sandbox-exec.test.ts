@@ -15,6 +15,11 @@ vi.mock("@dokploy/server", () => ({
 	findAccessibleSandbox: mocks.findAccessibleSandbox,
 	execInSandbox: mocks.execInSandbox,
 	reportUnexpectedError: mocks.reportUnexpectedError,
+	// Upstream's Cloud audit stream (#6123); off outside Dokploy Cloud.
+	IS_CLOUD: false,
+	emitAuditEvent: vi.fn(),
+	redactAuditValue: (value: unknown) => value,
+	requestAuditFields: () => ({}),
 }));
 vi.mock("@dokploy/server/services/permission", () => ({
 	checkPermission: mocks.checkPermission,

@@ -754,6 +754,8 @@ describe("GitHub app webhook preview deployments (issue #4902)", () => {
 		});
 		mocks.verify.mockResolvedValue(true);
 		mocks.queueAdd.mockResolvedValue({ id: "job-id" });
+		// Fork: the same webhook also runs compose previews; none here.
+		mocks.composeFindMany.mockResolvedValue([]);
 		vi.mocked(createPreviewDeployment).mockResolvedValue({
 			previewDeploymentId: "preview-deployment-id",
 		} as unknown as Awaited<ReturnType<typeof createPreviewDeployment>>);

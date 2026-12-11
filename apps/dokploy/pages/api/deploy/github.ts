@@ -659,7 +659,20 @@ export default async function handler(
 			const blockedComposeApps: string[] = [];
 			let composeUserPermission: string | null = null;
 
-			for (const composeApp of composeApps) {
+			// Label filter first (as upstream #4903 does for applications): a PR
+			// that no compose previews, e.g. a bot PR without the label, must not
+			// trigger the permission lookup or the security comment.
+			const prLabels: Array<{ name: string }> =
+				githubBody?.pull_request?.labels ?? [];
+			const labelMatchedComposeApps = composeApps.filter(
+				(composeApp) =>
+					!composeApp?.previewLabels?.length ||
+					prLabels.some((label) =>
+						composeApp.previewLabels?.includes(label.name),
+					),
+			);
+
+			for (const composeApp of labelMatchedComposeApps) {
 				if (composeApp.previewRequireCollaboratorPermissions !== false) {
 					try {
 						const githubProvider = await findGithubById(githubResult.githubId);
@@ -708,22 +721,6 @@ export default async function handler(
 			}
 
 			for (const composeApp of secureComposeApps) {
-				// check for labels
-				if (
-					composeApp?.previewLabels &&
-					composeApp?.previewLabels?.length > 0
-				) {
-					let hasLabel = false;
-					const labels = githubBody?.pull_request?.labels;
-					for (const label of labels) {
-						if (composeApp?.previewLabels?.includes(label.name)) {
-							hasLabel = true;
-							break;
-						}
-					}
-					if (!hasLabel) continue;
-				}
-
 				const existingComposePreview = await findPreviewDeploymentByComposeId(
 					composeApp.composeId,
 					prId,

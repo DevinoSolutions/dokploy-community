@@ -3,7 +3,6 @@ import {
 	findPreviewDeploymentById,
 	findScheduleById,
 	findVolumeBackupById,
-	getScheduleServiceId,
 } from "@dokploy/server";
 import type { apiFindAllByType } from "@dokploy/server/db/schema";
 import {
@@ -12,6 +11,7 @@ import {
 	getBackupServiceId,
 	getVolumeBackupServiceId,
 } from "@dokploy/server/services/backup-service-ids";
+import { getScheduleServiceId } from "@dokploy/server/services/schedule";
 import type { z } from "zod";
 
 /**

@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
 vi.mock("@dokploy/server/constants", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@dokploy/server/constants")>()),
 	paths: () => ({
+		// Fork: certificate files go through the confined writer, rooted here.
+		MAIN_TRAEFIK_PATH: state.dynamicDir,
 		DYNAMIC_TRAEFIK_PATH: state.dynamicDir,
 		CERTIFICATES_PATH: path.join(state.dynamicDir, "certificates"),
 	}),

@@ -249,6 +249,8 @@ describe("schedule.create", () => {
 	});
 });
 
+const TARGET_IMMUTABLE = "The target of a schedule cannot be changed";
+
 describe("schedule.update", () => {
 	it("does not retarget a server schedule to another organization's server", async () => {
 		mocks.existing = stored("server", { serverId: "srv-own" });
@@ -259,7 +261,10 @@ describe("schedule.update", () => {
 				scheduleType: "server",
 				serverId: "srv-foreign",
 			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: TARGET_IMMUTABLE,
+		});
 		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
@@ -272,7 +277,10 @@ describe("schedule.update", () => {
 				scheduleType: "application",
 				applicationId: "app-foreign",
 			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: TARGET_IMMUTABLE,
+		});
 		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
@@ -285,7 +293,10 @@ describe("schedule.update", () => {
 				scheduleType: "compose",
 				composeId: "comp-foreign",
 			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: TARGET_IMMUTABLE,
+		});
 		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
@@ -299,7 +310,10 @@ describe("schedule.update", () => {
 				applicationId: null,
 				composeId: "comp-foreign",
 			}),
-		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: TARGET_IMMUTABLE,
+		});
 		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
@@ -362,27 +376,33 @@ describe("schedule.update", () => {
 		},
 	);
 
-	it("lets an application schedule move to another accessible application", async () => {
+	// Upstream v0.31.5 makes the target of a schedule immutable, so a move to
+	// another target is refused even when the caller could reach it.
+	it("does not move an application schedule to another accessible application", async () => {
 		mocks.existing = stored("application", { applicationId: "app-own" });
-		await caller().update({
-			...base,
-			scheduleId: "sch-1",
-			scheduleType: "application",
-			applicationId: "app-own-2",
-		});
-		expect(mocks.updateSchedule).toHaveBeenCalledTimes(1);
+		await expect(
+			caller().update({
+				...base,
+				scheduleId: "sch-1",
+				scheduleType: "application",
+				applicationId: "app-own-2",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST", message: TARGET_IMMUTABLE });
+		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
-	it("lets the type change when the new target is consistent and in the organization", async () => {
+	it("does not change the type even to a consistent target in the organization", async () => {
 		mocks.existing = stored("application", { applicationId: "app-own" });
-		await caller().update({
-			...base,
-			scheduleId: "sch-1",
-			scheduleType: "compose",
-			applicationId: null,
-			composeId: "comp-own",
-		});
-		expect(mocks.updateSchedule).toHaveBeenCalledTimes(1);
+		await expect(
+			caller().update({
+				...base,
+				scheduleId: "sch-1",
+				scheduleType: "compose",
+				applicationId: null,
+				composeId: "comp-own",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST", message: TARGET_IMMUTABLE });
+		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
 	it("takes the organization from the session, not the request", async () => {
@@ -393,8 +413,11 @@ describe("schedule.update", () => {
 			scheduleType: "dokploy-server",
 			organizationId: "org-2",
 		} as never);
-		expect(mocks.updateSchedule.mock.calls[0]?.[0]).toMatchObject({
-			organizationId: "org-1",
-		});
+		// The input schema drops organizationId and update never writes it, so
+		// the stored organization stays the one the schedule was created with.
+		expect(mocks.updateSchedule).toHaveBeenCalledTimes(1);
+		expect(mocks.updateSchedule.mock.calls[0]?.[0]).not.toHaveProperty(
+			"organizationId",
+		);
 	});
 });

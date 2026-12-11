@@ -333,5 +333,6 @@ describe("shouldAuditProcedure", () => {
 			(path) => procedures[path]?._def.type !== "query",
 		);
 		expect(missing).toEqual([]);
-	});
+		// Loading the fork's whole router takes longer than the default 5 s.
+	}, 60_000);
 });

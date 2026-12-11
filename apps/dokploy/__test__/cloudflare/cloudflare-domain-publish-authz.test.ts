@@ -10,6 +10,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@dokploy/server/services/permission", async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	checkServicePermissionAndAccess: vi.fn(() => Promise.resolve()),
+	// Upstream custom-role domain restriction (#6090): no restriction here.
+	getDomainRestriction: vi.fn(async () => null),
 }));
 
 vi.mock("@dokploy/server", async (importOriginal) => {

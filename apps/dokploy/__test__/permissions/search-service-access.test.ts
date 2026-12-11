@@ -37,6 +37,11 @@ vi.mock("@dokploy/server/services/permission", () => ({
 
 vi.mock("@dokploy/server", () => ({}));
 
+// Fork: search also resolves where each hit was built; not what this file checks.
+vi.mock("@dokploy/server/services/build-origin", () => ({
+	getBuildOriginsByService: vi.fn(async () => new Map()),
+}));
+
 vi.mock("@dokploy/server/lib/auth", () => ({
 	validateRequest: vi.fn(),
 }));

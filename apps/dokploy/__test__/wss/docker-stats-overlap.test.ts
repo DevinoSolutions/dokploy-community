@@ -37,6 +37,8 @@ vi.mock("@dokploy/server", () => ({
 
 vi.mock("@/server/wss/authorize", () => ({
 	canAccessDockerOverWss: vi.fn(() => Promise.resolve(true)),
+	// Fork: host-wide stats have their own check; this socket asks for a service.
+	canReadHostStatsOverWss: vi.fn(() => Promise.resolve(true)),
 	isServiceContainerName: vi.fn(() => true),
 }));
 

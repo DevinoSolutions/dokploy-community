@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The global test setup stubs this module; this file tests the real one.
+vi.unmock("@dokploy/server/services/sensitive-action");
+
 type SessionRow = {
 	activeOrganizationId: string | null;
 	createdAt: Date;

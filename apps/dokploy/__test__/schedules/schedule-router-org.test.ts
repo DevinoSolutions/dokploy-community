@@ -209,32 +209,35 @@ describe("dokploy-server schedules belong to one organization", () => {
 });
 
 describe("organizationId follows the schedule type", () => {
-	it("is set from the session when a schedule becomes dokploy-server", async () => {
+	// Upstream v0.31.5 makes the type and target of a schedule immutable, so a
+	// schedule can no longer become, or stop being, a dokploy-server schedule;
+	// its organizationId therefore never changes on update.
+	it("refuses to turn a schedule into a dokploy-server schedule", async () => {
 		mocks.existing = {
 			...hostSchedule(null),
 			scheduleType: "server",
 			serverId: "srv-1",
 		};
-		await caller().update({
-			...base,
-			scheduleType: "dokploy-server",
-			serverId: null,
-		});
-		expect(mocks.updateSchedule).toHaveBeenCalledWith(
-			expect.objectContaining({ organizationId: "org-1" }),
-		);
+		await expect(
+			caller().update({
+				...base,
+				scheduleType: "dokploy-server",
+				serverId: null,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
-	it("is cleared when a schedule stops being dokploy-server", async () => {
+	it("refuses to turn a dokploy-server schedule into another kind", async () => {
 		mocks.existing = hostSchedule("org-1");
-		await caller().update({
-			...base,
-			scheduleType: "server",
-			serverId: "srv-1",
-		});
-		expect(mocks.updateSchedule).toHaveBeenCalledWith(
-			expect.objectContaining({ organizationId: null }),
-		);
+		await expect(
+			caller().update({
+				...base,
+				scheduleType: "server",
+				serverId: "srv-1",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 
 	it("leaves a schedule that was never dokploy-server alone", async () => {

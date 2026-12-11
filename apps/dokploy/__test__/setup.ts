@@ -61,3 +61,19 @@ vi.mock(
 		assertDeployReferencesInOrganization: vi.fn(async () => undefined),
 	}),
 );
+
+/**
+ * Upstream's identity re-verification for sensitive actions (#6110) reads the
+ * caller's session row. The mocked database above has none, so every gated
+ * procedure would refuse; the decision itself is covered in
+ * sensitive-action/sensitive-action.test.ts, which unmocks this module.
+ */
+vi.mock(
+	"@dokploy/server/services/sensitive-action",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@dokploy/server/services/sensitive-action")
+		>()),
+		isSensitiveActionAllowed: vi.fn(async () => true),
+	}),
+);
