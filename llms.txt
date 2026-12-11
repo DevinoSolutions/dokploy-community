@@ -2,6 +2,11 @@
 
 > Dokploy Community Edition is a self-hosted community fork of Dokploy, the platform for deploying applications, databases and Docker Compose stacks. It is upstream Dokploy v0.31.4 plus fork-original features and fixes ported 1:1 with credit to their authors, native integrations (Uptimely, Snapvisor, DoDomain, Sendly, Notifly), a remote MCP server and fork-only security hardening. It is not affiliated with the Dokploy project. Switching from official Dokploy keeps all data, and switching back is supported.
 
+## Documentation
+
+- [Documentation index](https://dokploy-community.devino.ca/docs/): Every page of the site grouped as getting started, deploying, integrations and reference, each with a short summary.
+- [Changelog](https://dokploy-community.devino.ca/changelog/): Release notes for the newest versions of Dokploy Community Edition, latest version first, with upgrade notes. Older releases are in CHANGELOG.md and on GitHub Releases.
+
 ## Install and upgrade
 
 - [README: install, switch from Dokploy, features](https://github.com/DevinoSolutions/dokploy-community#readme): Fresh install with `curl -sSL https://dokploy-community.devino.ca/install.sh | sh`, one-command switch from official Dokploy with `docker service update --image ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.6 --with-registry-auth dokploy`, and the full feature list.
