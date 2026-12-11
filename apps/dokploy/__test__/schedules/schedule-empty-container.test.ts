@@ -41,6 +41,8 @@ vi.mock("@dokploy/server/constants", () => ({
 }));
 
 vi.mock("@dokploy/server/services/schedule", () => ({
+	// runCommand re-checks the stored target; these rows are valid.
+	assertScheduleTarget: () => {},
 	findScheduleById: mocks.findScheduleById,
 	findScheduleOrganizationId: mocks.findScheduleOrganizationId,
 }));
@@ -164,10 +166,7 @@ describe("runCommand — target container not running (DOKPLOY-COMMUNITY-1/2)", 
 
 		// It is recorded as a proper schedule failure, not a success.
 		expect(mocks.finishScheduleRun).toHaveBeenCalledWith("dep-1", "error");
-		expect(mocks.finishScheduleRun).not.toHaveBeenCalledWith(
-			"dep-1",
-			"done",
-		);
+		expect(mocks.finishScheduleRun).not.toHaveBeenCalledWith("dep-1", "done");
 		expect(mocks.sendScheduleFailureNotifications).toHaveBeenCalledTimes(1);
 
 		// The failure is written to the deployment log.

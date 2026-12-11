@@ -164,9 +164,7 @@ export function LinkingAccount({
 												variant="ghost"
 												size="sm"
 												className="text-destructive hover:text-destructive hover:bg-destructive/10"
-												onClick={() =>
-													handleUnlink(acc.providerId, acc.id)
-												}
+												onClick={() => handleUnlink(acc.providerId, acc.id)}
 												disabled={unlinkingProviderId === acc.providerId}
 												isLoading={unlinkingProviderId === acc.providerId}
 											>

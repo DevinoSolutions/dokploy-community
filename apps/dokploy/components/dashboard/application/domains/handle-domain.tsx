@@ -948,7 +948,8 @@ export const AddDomain = ({ id, type, domainId = "", children }: Props) => {
 													{domainRestriction && (
 														<FormDescription>
 															Allowed: {domainRestriction.patterns.join(", ")}
-															{domainRestriction.requireHttps && " (HTTPS required)"}
+															{domainRestriction.requireHttps &&
+																" (HTTPS required)"}
 														</FormDescription>
 													)}
 												</>

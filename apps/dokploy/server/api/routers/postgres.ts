@@ -332,7 +332,11 @@ export const postgresRouter = createTRPCRouter({
 				resourceId: postgres.postgresId,
 				resourceName: postgres.appName,
 			});
-			return serviceStatusResult(postgres, "postgresId", input.applicationStatus);
+			return serviceStatusResult(
+				postgres,
+				"postgresId",
+				input.applicationStatus,
+			);
 		}),
 	remove: protectedProcedure
 		.use(requireSensitiveVerification)

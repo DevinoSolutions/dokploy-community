@@ -243,7 +243,7 @@ describe("mechanizeDockerContainer", () => {
 		if (!call) {
 			throw new Error("createServiceMock should have been called once");
 		}
-		const [settings] = call;
+		const [, settings] = call;
 		expect(settings.TaskTemplate?.ContainerSpec?.HealthCheck?.Test).toEqual([
 			"CMD",
 			"wget",
@@ -292,7 +292,7 @@ describe("mechanizeDockerContainer", () => {
 			if (!call) {
 				throw new Error("createServiceMock should have been called once");
 			}
-			const [settings] = call;
+			const [, settings] = call;
 			const shmMount = settings.TaskTemplate?.ContainerSpec?.Mounts?.find(
 				(m) => m.Target === "/dev/shm",
 			);
@@ -312,7 +312,7 @@ describe("mechanizeDockerContainer", () => {
 			if (!call) {
 				throw new Error("createServiceMock should have been called once");
 			}
-			const [settings] = call;
+			const [, settings] = call;
 			const shmMount = settings.TaskTemplate?.ContainerSpec?.Mounts?.find(
 				(m) => m.Target === "/dev/shm",
 			);
@@ -325,11 +325,16 @@ describe("mechanizeDockerContainer", () => {
 				mounts: [
 					{
 						mountId: "mount-id",
-						type: "volume",
-						hostPath: null,
-						volumeName: "shared-memory",
+						// A bind mount: the fork refuses a named volume it cannot tie
+						// to this service, which is not what this test is about.
+						type: "bind",
+						hostPath: "/srv/shared-memory",
+						volumeName: null,
 						filePath: null,
 						content: null,
+						uid: null,
+						gid: null,
+						mode: null,
 						mountPath: "/dev/shm",
 						serviceType: "application",
 						applicationId: "application-id",
@@ -346,14 +351,14 @@ describe("mechanizeDockerContainer", () => {
 
 			await mechanizeDockerContainer(application);
 
-			const [settings] = createServiceMock.mock.calls[0] ?? [];
+			const [, settings] = createServiceMock.mock.calls[0] ?? [];
 			const shmMounts = settings?.TaskTemplate?.ContainerSpec?.Mounts?.filter(
 				(m) => m.Target === "/dev/shm",
 			);
 			expect(shmMounts).toHaveLength(1);
 			expect(shmMounts?.[0]).toMatchObject({
-				Type: "volume",
-				Source: "shared-memory",
+				Type: "bind",
+				Source: "/srv/shared-memory",
 			});
 		});
 

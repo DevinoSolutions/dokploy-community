@@ -1,6 +1,7 @@
 import {
 	initializeStandaloneTraefik,
 	lastLogLine,
+	restoreInterruptedTraefik,
 	TRAEFIK_VERSION,
 } from "@dokploy/server/setup/traefik-setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

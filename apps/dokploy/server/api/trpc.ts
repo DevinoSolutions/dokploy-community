@@ -50,7 +50,7 @@ import {
 	mapAsyncIterableErrors,
 	type RemoteEndpoint,
 } from "./remote-unreachable";
-import { shouldAuditProcedure } from "./utils/audit";
+import { shouldAuditProcedure } from "./utils/audit-filter";
 
 type Resource = keyof typeof statements;
 type ActionOf<R extends Resource> = (typeof statements)[R][number];
@@ -428,35 +428,33 @@ export const adminProcedure = baseProcedure.use(({ ctx, next }) => {
  * Does NOT call the license server on every request; full validation (haveValidLicenseKey)
  * is used in the UI gate and when activating/validating keys.
  */
-export const enterpriseProcedure = baseProcedure.use(
-	async ({ ctx, next }) => {
-		if (
-			!ctx.session ||
-			!ctx.user ||
-			(ctx.user.role !== "owner" && ctx.user.role !== "admin")
-		) {
-			throw new TRPCError({ code: "UNAUTHORIZED" });
-		}
+export const enterpriseProcedure = baseProcedure.use(async ({ ctx, next }) => {
+	if (
+		!ctx.session ||
+		!ctx.user ||
+		(ctx.user.role !== "owner" && ctx.user.role !== "admin")
+	) {
+		throw new TRPCError({ code: "UNAUTHORIZED" });
+	}
 
-		const hasValidLicenseResult = await hasValidLicense(
-			ctx.session.activeOrganizationId,
-		);
+	const hasValidLicenseResult = await hasValidLicense(
+		ctx.session.activeOrganizationId,
+	);
 
-		if (!hasValidLicenseResult) {
-			throw new TRPCError({
-				code: "FORBIDDEN",
-				message: "Valid enterprise license required",
-			});
-		}
-
-		return next({
-			ctx: {
-				session: ctx.session,
-				user: ctx.user,
-			},
+	if (!hasValidLicenseResult) {
+		throw new TRPCError({
+			code: "FORBIDDEN",
+			message: "Valid enterprise license required",
 		});
-	},
-);
+	}
+
+	return next({
+		ctx: {
+			session: ctx.session,
+			user: ctx.user,
+		},
+	});
+});
 
 export const selfHostedProcedure = protectedProcedure.use(({ next }) => {
 	if (IS_CLOUD) {

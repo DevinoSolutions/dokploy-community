@@ -41,29 +41,6 @@ type ScheduleTarget = {
 	serverId?: string | null;
 };
 
-// A schedule runs against exactly one target, and it has to be the one its
-// scheduleType names. Otherwise the id that was access-checked is not the one
-// the run uses (runCommand follows the relation that matches the type).
-const assertScheduleTarget = (target: ScheduleTarget) => {
-	const scheduleType = target.scheduleType ?? "application";
-	const checks = [
-		["application", "application", target.applicationId],
-		["compose", "compose", target.composeId],
-		["server", "server", target.serverId],
-	] as const;
-	for (const [type, label, id] of checks) {
-		const expected = scheduleType === type;
-		if (expected !== !!id) {
-			throw new TRPCError({
-				code: "BAD_REQUEST",
-				message: expected
-					? `A ${scheduleType} schedule needs a ${label} id.`
-					: `A ${scheduleType} schedule cannot reference a ${label}.`,
-			});
-		}
-	}
-};
-
 // Checks the target a schedule points at against the caller's active
 // organization and their access to it.
 const assertScheduleTargetAccess = async (

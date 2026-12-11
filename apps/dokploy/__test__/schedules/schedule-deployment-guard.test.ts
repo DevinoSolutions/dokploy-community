@@ -29,6 +29,8 @@ vi.mock("@dokploy/server/db", () => ({
 }));
 
 vi.mock("@dokploy/server/services/schedule", () => ({
+	// runCommand re-checks the stored target; these rows are valid.
+	assertScheduleTarget: () => {},
 	findScheduleById: mocks.findScheduleById,
 }));
 

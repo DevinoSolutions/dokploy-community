@@ -39,7 +39,6 @@ const baseSettings: WebServerSettings = {
 	instanceOwnerId: null,
 	pendingOwnerId: null,
 	pendingOwnerExpiresAt: null,
-	buildsConcurrency: 1,
 	logCleanupCron: null,
 	metricsConfig: {
 		containers: {
