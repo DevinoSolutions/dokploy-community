@@ -84,5 +84,6 @@ Any MCP client that supports the Streamable HTTP transport and either OAuth with
 
 - [Deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/): deploy with priority and remove waiting jobs, also available as MCP tools.
 - [Enforced remote builds](https://dokploy-community.devino.ca/build-policy/)
+- [API keys and the REST API](https://dokploy-community.devino.ca/api/): create the API key used in the `x-api-key` header and see its expiry and rate limits.
 - [FAQ](https://dokploy-community.devino.ca/faq/) and the [home page](https://dokploy-community.devino.ca/)
 - Source: [MCP server code](https://github.com/DevinoSolutions/dokploy-community/tree/canary/apps/dokploy/server/mcp) and the [README section](https://github.com/DevinoSolutions/dokploy-community#remote-mcp-server-with-oauth-fork-original)

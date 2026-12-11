@@ -79,6 +79,15 @@ const GUIDE_PAGES = [
 		file: "compose-rolling-replace.md",
 		permalink: "/compose-rolling-replace/",
 	},
+	{ file: "api.md", permalink: "/api/" },
+	{ file: "webhooks.md", permalink: "/webhooks/" },
+	{ file: "tailscale.md", permalink: "/tailscale/" },
+	{ file: "cloudflare-tunnel.md", permalink: "/cloudflare-tunnel/" },
+	{ file: "backups.md", permalink: "/backups/" },
+	{
+		file: "dokploy-vs-community.md",
+		permalink: "/dokploy-vs-community-edition/",
+	},
 ];
 const GUIDE_FILES = GUIDE_PAGES.map((page) => page.file);
 /**
@@ -605,7 +614,7 @@ describe("pages site: repository files", () => {
 			},
 		);
 
-		it.each(["llms.txt", "faq.md"])(
+		it.each(["llms.txt", "faq.md", "dokploy-vs-community.md"])(
 			"%s says it is based on the README's upstream version",
 			(file) => {
 				const text = read(file);
@@ -1092,6 +1101,167 @@ describe("pages site: repository files", () => {
 			expect(body).toContain("10 to 900 seconds, default 120");
 			expect(body).toContain("0 to 120 seconds, default 5");
 		});
+
+		it("the API guide matches the key form, the header and the limits the routes enforce", () => {
+			const { body } = parseMarkdown("api.md");
+			expect(read("packages/server/src/lib/auth.ts")).toContain('"x-api-key"');
+			expect(body).toContain("`x-api-key`");
+			const form = read(
+				"apps/dokploy/components/dashboard/settings/api/add-api-key.tsx",
+			);
+			expect(form).toContain("Generate New Key");
+			expect(body).toContain("**Generate New Key**");
+			for (const label of ["Never", "1 day", "7 days", "30 days", "90 days"]) {
+				expect(form, label).toContain(`label: "${label}"`);
+				expect(body, label).toContain(label);
+			}
+			expect(
+				read(
+					"apps/dokploy/components/dashboard/settings/api/show-api-keys.tsx",
+				),
+			).toContain("API/CLI Keys");
+			expect(body).toContain("**API/CLI Keys**");
+			const rateLimit = read("apps/dokploy/server/api/api-key-rate-limit.ts");
+			expect(rateLimit).toContain('"Retry-After"');
+			expect(rateLimit).toContain('API_KEY_RATE_LIMITED_CODE = "RATE_LIMITED"');
+			expect(body).toContain("Retry-After");
+			const constants = read("packages/server/src/constants/index.ts");
+			expect(constants).toContain("10 * 1024 * 1024");
+			expect(constants).toContain("1024 * 1024 * 1024");
+			expect(body).toContain("10 MB");
+			expect(body).toContain("1 GB");
+		});
+
+		it("the webhooks guide states the 25 MB limit, the URL shapes and the provider checks", () => {
+			const { body } = parseMarkdown("webhooks.md");
+			for (const route of [
+				"apps/dokploy/pages/api/deploy/[refreshToken].ts",
+				"apps/dokploy/pages/api/deploy/compose/[refreshToken].ts",
+				"apps/dokploy/pages/api/deploy/github.ts",
+			]) {
+				expect(read(route), route).toContain('sizeLimit: "25mb"');
+			}
+			expect(read("apps/dokploy/pages/api/deploy/gitlab.ts")).not.toContain(
+				"sizeLimit",
+			);
+			expect(body).toContain("25 MB");
+			expect(body).toContain("/api/deploy/<refreshToken>");
+			expect(body).toContain("/api/deploy/compose/<refreshToken>");
+			expect(body).toContain("/api/deploy/github");
+			expect(body).toContain("/api/deploy/gitlab");
+			expect(read("apps/dokploy/pages/api/deploy/github.ts")).toContain(
+				"x-hub-signature-256",
+			);
+			expect(body).toContain("x-hub-signature-256");
+			expect(read("apps/dokploy/pages/api/deploy/gitlab.ts")).toContain(
+				"x-gitlab-token",
+			);
+			expect(body).toContain("x-gitlab-token");
+			expect(read("packages/server/src/utils/providers/gitlab.ts")).toContain(
+				"access_level >= 30",
+			);
+			expect(body).toContain("Developer role (access level 30)");
+			expect(body).toContain("Branch Not Match");
+			expect(body).toContain("Watch Paths Not Match");
+		});
+
+		it("the Tailscale guide matches the install script, the domain form and the wildcard note", () => {
+			const { body } = parseMarkdown("tailscale.md");
+			expect(read("install.sh")).toContain("ADVERTISE_ADDR");
+			expect(body).toContain("ADVERTISE_ADDR");
+			const domainForm = read(
+				"apps/dokploy/components/dashboard/application/domains/handle-domain.tsx",
+			);
+			expect(domainForm).toContain("Custom Certificate Resolver");
+			expect(body).toContain("Custom Certificate Resolver");
+			expect(
+				read("apps/dokploy/components/dashboard/settings/wildcard-domain.tsx"),
+			).toContain("is not configured automatically");
+			expect(body).toContain("is not configured automatically");
+			expect(
+				read(
+					"apps/dokploy/components/dashboard/settings/git/github-deployments-connection.tsx",
+				),
+			).toContain("Tailscale");
+			expect(body).toContain("Deploy from GitHub Deployments");
+		});
+
+		it("the Cloudflare Tunnel guide matches the connector, route and DNS record the code creates", () => {
+			const { body } = parseMarkdown("cloudflare-tunnel.md");
+			const runtime = read(
+				"packages/server/src/services/cloudflare-runtime.ts",
+			);
+			expect(runtime).toContain(
+				'CLOUDFLARED_IMAGE = "cloudflare/cloudflared:latest"',
+			);
+			expect(runtime).toContain("dokploy-cloudflared-");
+			expect(body).toContain("cloudflare/cloudflared:latest");
+			expect(body).toContain("dokploy-cloudflared-<tunnel-id>");
+			expect(
+				read("packages/server/src/services/cloudflare-provisioning.ts"),
+			).toContain('INTERNAL_TRAEFIK_SERVICE = "http://dokploy-traefik:80"');
+			expect(body).toContain("http://dokploy-traefik:80");
+			const provider = read(
+				"packages/server/src/utils/providers/cloudflare.ts",
+			);
+			expect(provider).toContain('DOKPLOY_DNS_COMMENT = "Managed by Dokploy"');
+			expect(provider).toContain("cfargotunnel.com");
+			expect(body).toContain("cfargotunnel.com");
+			expect(body).toContain("Managed by Dokploy");
+			expect(
+				read(
+					"apps/dokploy/components/dashboard/application/domains/handle-domain.tsx",
+				),
+			).toContain("Publish via Cloudflare Tunnel");
+			expect(body).toContain("**Publish via Cloudflare Tunnel**");
+			expect(read("apps/dokploy/components/layouts/side.tsx")).toContain(
+				"Cloudflare Tunnel & Access",
+			);
+			expect(body).toContain("**Settings, Cloudflare Tunnel & Access**");
+		});
+
+		it("the backups guide matches the backup forms, the default concurrency and the restore commands", () => {
+			const { body } = parseMarkdown("backups.md");
+			expect(
+				read("packages/server/src/utils/backups/concurrency.ts"),
+			).toContain("DEFAULT_BACKUP_CONCURRENCY = 4");
+			expect(body).toContain("`DOKPLOY_BACKUP_CONCURRENCY`");
+			const restore = read("packages/server/src/utils/restore/utils.ts");
+			expect(restore).toContain("--clean --if-exists");
+			expect(restore).toContain("mongorestore");
+			expect(body).toContain("`pg_restore --clean --if-exists`");
+			expect(body).toContain("`mongorestore --drop`");
+			expect(
+				read(
+					"apps/dokploy/components/dashboard/application/volume-backups/handle-volume-backups.tsx",
+				),
+			).toContain("Turn Off Container During Backup");
+			expect(body).toContain("**Turn Off Container During Backup**");
+			expect(
+				read(
+					"apps/dokploy/components/dashboard/backups/backup-browser-dialog.tsx",
+				),
+			).toContain("Browse backups in the bucket");
+			expect(body).toContain("**Browse backups in the bucket**");
+			expect(body).toContain("It does not test a restore");
+		});
+
+		it("the comparison guide matches the README base version, the licence files and the error reporting opt-out", () => {
+			const { body } = parseMarkdown("dokploy-vs-community.md");
+			expect(body).toContain("`DOKPLOY_DISABLE_SENTRY=true`");
+			expect(read("README.md")).toContain("DOKPLOY_DISABLE_SENTRY=true");
+			expect(body).toContain("LICENSE_PROPRIETARY.md");
+			expect(read("LICENSE_PROPRIETARY.md")).toContain(
+				"valid commercial agreement from Dokploy",
+			);
+			expect(read("LICENSE.MD")).toContain('"/proprietary" directory');
+			expect(read("README.md")).toContain("Same as upstream");
+			expect(body).toContain("Apache 2.0");
+			expect(body).toContain(`](${SITE}/#switching-from-official-dokploy)`);
+			expect(body).toContain(
+				`](${SITE}/faq/#can-i-go-back-to-official-dokploy-after-switching)`,
+			);
+		});
 	});
 
 	describe("docs hub", () => {
@@ -1118,7 +1288,7 @@ describe("pages site: repository files", () => {
 			expect(description).toMatch(/self-hosted/i);
 		});
 
-		it("groups the pages under Getting started, Deploying, Integrations and Reference", () => {
+		it("groups the pages under Getting started, Deploying, Networking and domains, Operations, Integrations and Reference", () => {
 			const headings = body
 				.split("\n")
 				.filter((line) => line.startsWith("## "))
@@ -1126,6 +1296,8 @@ describe("pages site: repository files", () => {
 			expect(headings).toEqual([
 				"Getting started",
 				"Deploying",
+				"Networking and domains",
+				"Operations",
 				"Integrations",
 				"Reference",
 			]);

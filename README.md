@@ -15,6 +15,12 @@ Everything in upstream Dokploy **v0.31.4**, plus features that upstream does not
 - **[Enforced remote builds](https://dokploy-community.devino.ca/build-policy/)** — build once on the build server, deploy by digest, required checks, rollback
 - **[Deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/)** — priority lane, remove one waiting deploy, keep-oldest clean
 - **[Compose rolling replace](https://dokploy-community.devino.ca/compose-rolling-replace/)** — opt-in start-before-stop redeploys for Compose services
+- **[API keys and REST API](https://dokploy-community.devino.ca/api/)** — create an API key, call the REST API, rate limits and the OpenAPI document
+- **[Deploy webhooks](https://dokploy-community.devino.ca/webhooks/)** — service webhook URLs, GitHub, GitLab, Gitea, Bitbucket and registry events, the 25 MB limit
+- **[Dokploy on Tailscale or private IPs](https://dokploy-community.devino.ca/tailscale/)** — private networks and HTTPS without public access
+- **[Cloudflare Tunnel and Access](https://dokploy-community.devino.ca/cloudflare-tunnel/)** — publish domains with no open ports and protect them with Access
+- **[Backups and restore](https://dokploy-community.devino.ca/backups/)** — databases, volumes, the Dokploy server, policies and the Backup Center
+- **[Dokploy vs Community Edition](https://dokploy-community.devino.ca/dokploy-vs-community-edition/)** — what is the same, what the fork adds, how to switch both ways
 - **[FAQ](https://dokploy-community.devino.ca/faq/)** — install, migrate from Dokploy, MCP server for Claude Code, large deploy webhooks, DoDomain, uptime monitoring, telemetry
 
 ## Switching from official Dokploy
