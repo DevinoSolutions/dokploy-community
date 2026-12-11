@@ -152,5 +152,7 @@ Sendly and Notifly are notification providers, so they live in Settings → Noti
 ## Related
 
 - [Frequently asked questions](https://dokploy-community.devino.ca/faq/)
+- [Dokploy on Tailscale or private IPs](https://dokploy-community.devino.ca/tailscale/): running the panel on a private address, which affects webhooks
+- [Deploy webhooks](https://dokploy-community.devino.ca/webhooks/) and [API keys and the REST API](https://dokploy-community.devino.ca/api/)
 - [Dokploy Community Edition overview, install and upgrade](https://dokploy-community.devino.ca/)
 - [Source code and releases on GitHub](https://github.com/DevinoSolutions/dokploy-community)

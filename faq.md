@@ -6,7 +6,7 @@ permalink: /faq/
 
 # Dokploy Community Edition FAQ
 
-Short answers to common questions about [Dokploy Community Edition](https://dokploy-community.devino.ca/), the self-hosted Dokploy fork. For feature setup guides see the [integrations page](https://dokploy-community.devino.ca/integrations/), the [MCP server guide](https://dokploy-community.devino.ca/mcp-server/), [enforced remote builds](https://dokploy-community.devino.ca/build-policy/), [deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/) and [Compose rolling replace](https://dokploy-community.devino.ca/compose-rolling-replace/).
+Short answers to common questions about [Dokploy Community Edition](https://dokploy-community.devino.ca/), the self-hosted Dokploy fork. For feature setup guides see the [integrations page](https://dokploy-community.devino.ca/integrations/), the [MCP server guide](https://dokploy-community.devino.ca/mcp-server/), [API keys and the REST API](https://dokploy-community.devino.ca/api/), [deploy webhooks](https://dokploy-community.devino.ca/webhooks/), [enforced remote builds](https://dokploy-community.devino.ca/build-policy/), [deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/), [Compose rolling replace](https://dokploy-community.devino.ca/compose-rolling-replace/), [Dokploy on Tailscale or private IPs](https://dokploy-community.devino.ca/tailscale/), [Cloudflare Tunnel and Access](https://dokploy-community.devino.ca/cloudflare-tunnel/) and [backups](https://dokploy-community.devino.ca/backups/). For the differences from official Dokploy see [Dokploy vs Community Edition](https://dokploy-community.devino.ca/dokploy-vs-community-edition/).
 
 ## What is Dokploy Community Edition?
 
@@ -18,7 +18,7 @@ Dokploy Community Edition is a community fork of Dokploy, the self-hosted platfo
 
 No. It is a community fork stewarded by Devino Solutions, and it is not affiliated with or competing against the Dokploy project. The fork exists to make new features available faster, and every ported change credits its original upstream author.
 
-[Credits and source on GitHub](https://github.com/DevinoSolutions/dokploy-community)
+[Credits and source on GitHub](https://github.com/DevinoSolutions/dokploy-community) and [Dokploy vs Community Edition](https://dokploy-community.devino.ca/dokploy-vs-community-edition/)
 
 ## How do I install Dokploy Community Edition?
 
@@ -48,7 +48,7 @@ docker service update \
 
 ## Can I go back to official Dokploy after switching?
 
-Yes. Update the dokploy service back to the official dokploy/dokploy image at the version you want, for example v0.31.4. The extra tables and columns that this fork adds are simply ignored by official Dokploy.
+Yes, to the official release the fork is based on, v0.31.4. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.5 to v0.31.11 and would make Dokploy skip them.
 
 ```bash
 docker service update --image dokploy/dokploy:v0.31.4 --with-registry-auth dokploy
@@ -71,13 +71,13 @@ claude mcp add --transport http --scope user dokploy https://<host>/api/mcp
 claude mcp add --transport http --scope user dokploy https://<host>/api/mcp --header "x-api-key: <key>"
 ```
 
-[MCP server guide: sign-in flow, scopes and limits](https://dokploy-community.devino.ca/mcp-server/) and the [remote MCP server in the README](https://github.com/DevinoSolutions/dokploy-community#remote-mcp-server-with-oauth-fork-original)
+[MCP server guide: sign-in flow, scopes and limits](https://dokploy-community.devino.ca/mcp-server/), [API keys and the REST API](https://dokploy-community.devino.ca/api/) and the [remote MCP server in the README](https://github.com/DevinoSolutions/dokploy-community#remote-mcp-server-with-oauth-fork-original)
 
 ## Why does my Dokploy GitHub webhook not trigger a deploy for large pushes?
 
-Upstream Dokploy rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy.
+Official Dokploy up to v0.30.10 rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy. Official Dokploy has accepted 25 MB as well since v0.31.0, so a current install of either one handles them.
 
-[Webhook payload limit change on GitHub](https://github.com/DevinoSolutions/dokploy-community/pull/263)
+[Webhook payload limit change on GitHub](https://github.com/DevinoSolutions/dokploy-community/pull/263) and the [deploy webhooks guide](https://dokploy-community.devino.ca/webhooks/)
 
 ## Why did my service status reset after saving provider settings?
 
@@ -169,7 +169,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "Can I go back to official Dokploy after switching?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. Update the dokploy service back to the official dokploy/dokploy image at the version you want, for example v0.31.4. The extra tables and columns that this fork adds are simply ignored by official Dokploy."
+        "text": "Yes, to the official release the fork is based on, v0.31.4. Update the dokploy service back to the official dokploy/dokploy image at that version. The extra tables and columns that this fork adds are simply ignored by official Dokploy. Do not jump to a newer official release in the same step, because the latest database migrations of the fork are newer than those of official v0.31.5 to v0.31.11 and would make Dokploy skip them."
       }
     },
     {
@@ -193,7 +193,7 @@ It reports unhandled backend errors, meaning crashes and internal server errors,
       "name": "Why does my Dokploy GitHub webhook not trigger a deploy for large pushes?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Upstream Dokploy rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy."
+        "text": "Official Dokploy up to v0.30.10 rejected webhook request bodies larger than 1 MB, so a large GitHub push, for example one with many commits or changed files, was skipped and the request was answered with HTTP 413 Payload Too Large. Since v0.30.8-community.1 the Community Edition accepts deploy webhook payloads up to 25 MB, so those pushes trigger a deploy. Official Dokploy has accepted 25 MB as well since v0.31.0, so a current install of either one handles them."
       }
     },
     {

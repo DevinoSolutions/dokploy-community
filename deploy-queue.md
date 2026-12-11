@@ -8,7 +8,7 @@ permalink: /deploy-queue/
 
 Dokploy runs deploys in arrival order, limited by the builds concurrency setting. Upstream Dokploy v0.30.8 lets you list the queue and clean all of an application's or Compose service's waiting jobs. Dokploy Community Edition adds finer controls: a **priority lane**, **removing a single waiting job**, a **keep-oldest clean** that only drops duplicates, and, with enforced remote builds, **coalescing** of repeated manual Compose deploys.
 
-Related guides: [enforced remote builds](https://dokploy-community.devino.ca/build-policy/), the [MCP server](https://dokploy-community.devino.ca/mcp-server/), the [FAQ](https://dokploy-community.devino.ca/faq/) and the [home page](https://dokploy-community.devino.ca/).
+Related guides: [enforced remote builds](https://dokploy-community.devino.ca/build-policy/), [deploy webhooks](https://dokploy-community.devino.ca/webhooks/), the [MCP server](https://dokploy-community.devino.ca/mcp-server/), the [FAQ](https://dokploy-community.devino.ca/faq/) and the [home page](https://dokploy-community.devino.ca/).
 
 ## Look at the queue first
 
