@@ -2,6 +2,41 @@
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
+### New in v0.31.5-community.1
+
+Upgrade notes, please read before updating:
+
+- **Rollback and SSH keys.** SSH keys that you create or change after this update are stored encrypted, and the previous release (v0.31.4-community.6) cannot read them. Keys that already existed are not touched. If you roll back to v0.31.4-community.6, re-enter any SSH key that was saved after the update. SSH to servers and git clones that use such a key fail until you do.
+- **One new database migration, `0242_upstream_v0_31_5`.** It is guarded and safe to re-run. It replaces upstream's migrations 0203 to 0207 and the `shm_size` columns in a single step.
+- **Only the instance owner can create organizations** on a self-hosted install. Owners and admins of other organizations lose that ability.
+- **A schedule's target can no longer be changed after it is created.** Create a new schedule instead.
+- **Saving a vault assignment now drops references to projects or environments that no longer exist**, instead of refusing the save.
+
+This release moves the base from upstream Dokploy v0.31.4 to **v0.31.5** (138 upstream commits) and includes everything in v0.31.4-community.6.
+
+**Upstream highlights.**
+
+- Security: SSH keys are encrypted at rest (#6052). Admin account-takeover paths are closed and registry passwords are hidden from the registry list (#6120). Sensitive actions can require identity verification again, switched on per organization and off by default (#6110). Weak passwords are refused when a password is set or changed (#6049).
+- A single instance owner, with ownership transfer (#5855).
+- SSO-protected apps can be restricted by email, group or email domain (#6072).
+- `shm_size` for applications and databases (#3978).
+- Remote servers get a boot-start unit for Traefik when you run Setup Server (#6147).
+- Smaller fixes: certificates reload Traefik, preview deployments no longer race and filter by label before the collaborator check, the monitoring poll no longer overlaps itself, vault assignments to deleted projects are dropped, and several crashes under browser translation are fixed.
+
+**Decisions in the fork's sync.**
+
+- The default Traefik version stays 3.7.16. Upstream's move to 3.8.0 is not taken yet, because a Traefik bump is a separate decision. Updating does not change the Traefik container on the main server.
+- The fork's migration `0242_upstream_v0_31_5` replaces upstream's 0203 to 0207 plus `shm_size`. Existing data is not rewritten.
+- The instance owner is the oldest owner of the root organization, the same person the fork already treated as the owner, so nobody gains or loses ownership on update. A stored owner appears only after an ownership transfer.
+- The identity check also covers the fork's own connection settings: Cloudflare, DoDomain, Snapvisor, Uptimely, GitHub Deployments and GitHub Actions. API keys, including the deploy keys that GitHub Actions uses, always pass it.
+- Callers of the remote MCP server (OAuth) pass the identity check unless the organization turns verification on.
+
+**Site.**
+
+- A documentation hub at `/docs/`, a changelog page at `/changelog/`, and six new pages: guides for API keys and the REST API, deploy webhooks, Dokploy on Tailscale or private networks, Cloudflare Tunnel and backups, plus a comparison with official Dokploy (#678, #680).
+
+**Not included yet.** Upstream v0.31.6 to v0.31.11. v0.31.9 moves the dashboard to TanStack Start, so it is planned as separate work.
+
 ### New in v0.31.4-community.6
 
 Upgrade notes: two additive database migrations (0240 adds the `resync` secret provider type, 0241 adds a nullable `credentialExpiresAt` column on `vault_provider`; both are guarded and safe to re-run) and nothing to configure. This release includes everything in v0.31.4-community.5. An image-only rollback to v0.31.4-community.5 keeps working, because both migrations only add.

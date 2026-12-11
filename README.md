@@ -2,9 +2,9 @@
 
 > **This is a community fork of [Dokploy](https://github.com/Dokploy/dokploy).** We are **not** affiliated with or competing against the Dokploy project. This fork exists to make new features available faster.
 
-Based on **Dokploy v0.31.4** | Fork version **v0.31.4-community.6**
+Based on **Dokploy v0.31.5** | Fork version **v0.31.5-community.1**
 
-Everything in upstream Dokploy **v0.31.4**, plus features that upstream does not have and fixes ported from open upstream PRs, each ported **1:1 with credit to its original author**. When a port merges upstream later, you lose nothing by switching back.
+Everything in upstream Dokploy **v0.31.5**, plus features that upstream does not have and fixes ported from open upstream PRs, each ported **1:1 with credit to its original author**. When a port merges upstream later, you lose nothing by switching back.
 
 ## Guides
 
@@ -29,7 +29,7 @@ One command. Keeps every app, database, domain, and setting — the extra migrat
 
 ```bash
 docker service update \
-  --image ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.6 \
+  --image ghcr.io/devinosolutions/dokploy-community:v0.31.5-community.1 \
   --with-registry-auth \
   dokploy
 ```
@@ -37,7 +37,7 @@ docker service update \
 Going back to official is just as easy (our extra tables/columns are simply ignored):
 
 ```bash
-docker service update --image dokploy/dokploy:v0.31.4 --with-registry-auth dokploy
+docker service update --image dokploy/dokploy:v0.31.5 --with-registry-auth dokploy
 ```
 
 The image is public — no registry login required.
@@ -129,12 +129,11 @@ Only what upstream Dokploy does not ship. The **[changelog](https://github.com/D
 
 > Concurrent deployments and Docker network management started as fork features and now ship in official Dokploy, so this fork uses the official implementations.
 
-## What's new in v0.31.4-community.6
+## What's new in v0.31.5-community.1
 
-- Resync is now a named secret provider (by BSalaeddin). Enter the engine URL, organization, project and a server token, then reference values with the usual vault reference. The token is stored encrypted, only a Resync server token with an expiry is accepted, and the provider card shows how many days it has left.
-- A refused build-policy deploy now writes its log on the serving host, and Kill build also stops a prebuilt-image deploy on its serving host after its pull (for example during the pre-deploy hook).
-- A remote-looking compose build context that contains a vault-valued variable is checked as a path again when you save. The emails project's lock now resolves engine.io 6.6.13 (GHSA-v775-f652-7rv6). The pull request test job now runs the real Docker and Postgres suites.
-- Two additive database migrations (0240, 0241), and an image-only rollback to v0.31.4-community.5 keeps working. Full notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)**.
+- The base moves from upstream Dokploy v0.31.4 to **v0.31.5**: SSH keys encrypted at rest, account-takeover fixes, optional identity verification for sensitive actions, SSO restriction by email, group or domain, a single instance owner with ownership transfer, and `shm_size` for services.
+- The default Traefik version stays 3.7.16. The identity check also covers the fork's Cloudflare, DoDomain, Snapvisor, Uptimely, GitHub Deployments and GitHub Actions settings, and remote MCP OAuth callers pass it unless the organization turns verification on.
+- Upgrade notes: one new guarded migration (0242). SSH keys saved after this update are encrypted and v0.31.4-community.6 cannot read them, so re-enter those keys after a rollback. Only the instance owner can create organizations, and a schedule's target can no longer be changed after creation. Full notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)**.
 
 Older notes are in the **[changelog](https://github.com/DevinoSolutions/dokploy-community/blob/canary/CHANGELOG.md)** and on **[GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases)**.
 
@@ -149,7 +148,7 @@ curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 Install a specific version:
 
 ```bash
-export DOKPLOY_VERSION=v0.31.4-community.6
+export DOKPLOY_VERSION=v0.31.5-community.1
 curl -sSL https://dokploy-community.devino.ca/install.sh | sh
 ```
 
@@ -162,7 +161,7 @@ curl -sSL https://dokploy-community.devino.ca/install.sh | sh -s update
 ## Docker Image
 
 ```
-ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.6      # versioned (recommended)
+ghcr.io/devinosolutions/dokploy-community:v0.31.5-community.1      # versioned (recommended)
 ghcr.io/devinosolutions/dokploy-community:latest                  # latest release
 ghcr.io/devinosolutions/dokploy-community:canary                  # latest build
 ```
@@ -205,7 +204,7 @@ Replays are stored by the servers you point it at. Roughly 10% session sampling 
 
 ## Versioning
 
-Tags follow `v<upstream-version>-community.<n>`: the upstream Dokploy release the fork is based on, then a counter that restarts at 1 for each new upstream version. For example, `v0.31.4-community.6` is the 6th fork release on top of Dokploy v0.31.4.
+Tags follow `v<upstream-version>-community.<n>`: the upstream Dokploy release the fork is based on, then a counter that restarts at 1 for each new upstream version. For example, `v0.31.5-community.1` is the first fork release on top of Dokploy v0.31.5.
 
 ## Contributing
 
