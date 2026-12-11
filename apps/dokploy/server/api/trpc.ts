@@ -483,6 +483,9 @@ export const requireSensitiveVerification = t.middleware(
 		const allowed = await isSensitiveActionAllowed({
 			sessionId: ctx.session?.id,
 			isApiKeyRequest: !!ctx.req?.headers?.["x-api-key"],
+			delegatedOrganizationId: ctx.session?.oauthClientId
+				? ctx.session.activeOrganizationId
+				: undefined,
 		});
 		if (!allowed) {
 			throw new TRPCError({

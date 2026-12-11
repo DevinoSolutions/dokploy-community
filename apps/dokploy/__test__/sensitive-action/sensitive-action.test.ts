@@ -106,6 +106,20 @@ describe("isSensitiveActionAllowed", () => {
 		expect(await check({ isApiKeyRequest: true })).toBe(true);
 	});
 
+	it("rejects a call with no session that is not a delegated MCP call", async () => {
+		expect(await check({ sessionId: undefined })).toBe(false);
+	});
+
+	it("lets a remote MCP OAuth call act only where its organization does not require verification", async () => {
+		const delegated = {
+			sessionId: undefined,
+			delegatedOrganizationId: "org-1",
+		};
+		expect(await check(delegated)).toBe(false);
+		state.requiringOrgIds = new Set();
+		expect(await check(delegated)).toBe(true);
+	});
+
 	it("rejects impersonated sessions even when fresh", async () => {
 		state.session = staleSession({
 			createdAt: new Date(),

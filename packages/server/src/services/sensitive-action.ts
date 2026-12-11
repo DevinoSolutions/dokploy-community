@@ -32,12 +32,24 @@ const isRequiredForOrganization = async (organizationId: string | null) => {
 export const isSensitiveActionAllowed = async ({
 	sessionId,
 	isApiKeyRequest,
+	delegatedOrganizationId,
 }: {
 	sessionId: string | undefined;
 	isApiKeyRequest: boolean;
+	/**
+	 * Set for a remote MCP call made with an OAuth access token (fork). It has
+	 * no session row and cannot re-verify, so it may act only where its
+	 * organization does not require verification.
+	 */
+	delegatedOrganizationId?: string;
 }) => {
 	if (isApiKeyRequest) return true;
-	if (!sessionId) return false;
+	if (!sessionId) {
+		return (
+			delegatedOrganizationId !== undefined &&
+			!(await isRequiredForOrganization(delegatedOrganizationId))
+		);
+	}
 
 	const row = await db.query.session.findFirst({
 		where: eq(sessionTable.id, sessionId),

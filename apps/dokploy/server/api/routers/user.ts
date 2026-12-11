@@ -333,6 +333,9 @@ export const userRouter = createTRPCRouter({
 				!(await isSensitiveActionAllowed({
 					sessionId: ctx.session.id,
 					isApiKeyRequest: !!ctx.req?.headers?.["x-api-key"],
+					delegatedOrganizationId: ctx.session.oauthClientId
+						? ctx.session.activeOrganizationId
+						: undefined,
 				}))
 			) {
 				throw new TRPCError({
