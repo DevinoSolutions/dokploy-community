@@ -7,6 +7,7 @@ import {
 } from "@dokploy/server/db/schema";
 import { getRegistryConfigDir } from "@dokploy/server/utils/process/dockerConfig";
 import { runDockerLogin } from "@dokploy/server/utils/process/dockerLogin";
+import { ExecError } from "@dokploy/server/utils/process/ExecError";
 import {
 	execAsync,
 	execAsyncRemote,
@@ -24,12 +25,125 @@ function shEscape(s: string | undefined): string {
 	return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * Docker keeps one login per registry host in a config. Docker Hub answers to
+ * several names (a blank URL included), so they count as one host here.
+ */
+const DOCKER_HUB_HOSTS = new Set([
+	"",
+	"docker.io",
+	"index.docker.io",
+	"registry-1.docker.io",
+	"index.docker.io/v1",
+]);
+
+export const registryLoginHostKey = (registryUrl: string | null | undefined) => {
+	const host = (registryUrl ?? "")
+		.trim()
+		.toLowerCase()
+		.replace(/^https?:\/\//, "")
+		.replace(/\/+$/, "");
+	return DOCKER_HUB_HOSTS.has(host) ? "docker.io" : host;
+};
+
+/**
+ * Logs the host that runs a compose deploy (`serverId`, this host without one)
+ * in to the organization's saved registries before the pull / up, so a compose
+ * that names a private image no longer needs a manual `docker login` on that
+ * host (upstream #6134). The login goes to the host's default docker config,
+ * which `docker compose pull` and `stack deploy --with-registry-auth` read.
+ *
+ * Fork rules on top of upstream's:
+ * - The password travels on stdin (runDockerLogin) and an ECR registry logs in
+ *   with a fresh auth token, as every other fork login does.
+ * - A registry host that several registries of the organization share is
+ *   skipped. The default config holds one login per host, and the fork never
+ *   lets one account replace another's login there (see loginDockerRegistry):
+ *   that host keeps whatever login it already has, as before this sync.
+ * - A failed login is written to the deployment log and never fails the
+ *   deploy; nor does a log write that fails.
+ */
+export const loginOrganizationRegistries = async (
+	organizationId: string,
+	serverId: string | null,
+	logPath: string,
+) => {
+	const writeLog = async (line: string) => {
+		const command = `echo ${shEscape(line)} >> ${shEscape(logPath)}`;
+		await (serverId ? execAsyncRemote(serverId, command) : execAsync(command))
+			.then(() => undefined)
+			.catch(() => undefined);
+	};
+
+	let registries: Registry[];
+	try {
+		registries = await db.query.registry.findMany({
+			where: eq(registry.organizationId, organizationId),
+		});
+	} catch (error) {
+		await writeLog(
+			`⚠️ Could not read the saved registries for the registry login: ${errorText(error)}`,
+		);
+		return;
+	}
+	registries.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+	const byHost = new Map<string, Registry[]>();
+	for (const entry of registries) {
+		const key = registryLoginHostKey(entry.registryUrl);
+		byHost.set(key, [...(byHost.get(key) ?? []), entry]);
+	}
+
+	for (const entry of registries) {
+		const shared = byHost.get(registryLoginHostKey(entry.registryUrl)) ?? [];
+		if (shared.length > 1) {
+			if (shared[0] === entry) {
+				await writeLog(
+					`ℹ️ Skipped the registry login for ${entry.registryUrl || "Docker Hub"}: ${shared.length} saved registries (${shared.map((r) => r.registryName).join(", ")}) use it, so the host keeps its current login there.`,
+				);
+			}
+			continue;
+		}
+		try {
+			let ecrAuthPassword: string | undefined;
+			if (entry.registryType === "awsEcr") {
+				const token = await getECRAuthToken({
+					awsAccessKeyId: entry.awsAccessKeyId || "",
+					awsSecretAccessKey: entry.awsSecretAccessKey || "",
+					awsRegion: entry.awsRegion || "",
+				});
+				ecrAuthPassword = token.password;
+			}
+			await runDockerLogin(
+				{
+					registryType: entry.registryType,
+					registryUrl: entry.registryUrl,
+					username: entry.username,
+					password: entry.password,
+					ecrAuthPassword,
+				},
+				serverId,
+			);
+		} catch (error) {
+			const reason = [entry.password, entry.awsSecretAccessKey].reduce(
+				(text, secret) => (secret ? text.split(secret).join("***") : text),
+				errorText(error),
+			);
+			await writeLog(
+				`⚠️ Could not log in to registry ${entry.registryName}: ${reason}`,
+			);
+		}
+	}
+};
+
 function sanitizeRegistryError(
 	error: unknown,
 	password: string | null | undefined,
 ): string {
-	const message =
+	const base =
 		error instanceof Error ? error.message : "Error with registry login";
+	const stderr = error instanceof ExecError ? error.stderr?.trim() : "";
+	const message = stderr ? `${base}. Stderr: ${stderr}` : base;
 	if (!password) return message;
 	return message.split(password).join("***");
 }

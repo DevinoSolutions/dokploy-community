@@ -120,6 +120,7 @@ import {
 	type Patch,
 } from "./patch";
 import { validUniqueServerAppName } from "./project";
+import { loginOrganizationRegistries } from "./registry";
 import { assertDeployReferencesInOrganization } from "./service-reference-scope";
 
 export type Compose = typeof compose.$inferSelect;
@@ -990,6 +991,17 @@ export const deployCompose = async ({
 			compose.serverId,
 			compose.composeFile,
 		);
+		// Upstream #6134: the host logs in to the organization's saved
+		// registries, so a private image in the compose file can be pulled. A
+		// deploy whose docker commands use their own config dir (above) does not
+		// read the host's default config, so it skips these logins.
+		if (!dockerConfigDir) {
+			await loginOrganizationRegistries(
+				compose.environment.project.organizationId,
+				compose.serverId,
+				deployment.logPath,
+			);
+		}
 		try {
 			await runComposeBuild(entity, deployment, {
 				freshVolumes,
@@ -1335,6 +1347,14 @@ export const rebuildCompose = async ({
 			compose.serverId,
 			compose.composeFile,
 		);
+		// Upstream #6134, as in deployCompose.
+		if (!dockerConfigDir) {
+			await loginOrganizationRegistries(
+				compose.environment.project.organizationId,
+				compose.serverId,
+				deployment.logPath,
+			);
+		}
 		try {
 			command += await getBuildComposeCommand(compose, {
 				deploymentId: deployment.deploymentId,
