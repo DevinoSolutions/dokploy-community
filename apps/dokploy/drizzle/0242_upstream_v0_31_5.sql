@@ -1,6 +1,6 @@
 -- Upstream Dokploy v0.31.5 sync: schema deltas after the fork chain. Upstream's own 0203 / 0204 / 0205 / 0206 / 0207
 -- are NOT applied: the fork already has released migrations at those numbers, so this migration carries their schema
--- effect, regenerated after the fork chain, plus their two data backfills. Every statement is guarded so a re-run, or a
+-- effect, regenerated after the fork chain, plus the lastSessionAt backfill. Every statement is guarded so a re-run, or a
 -- database that already has the object (an instance that ran upstream v0.31.5/v0.31.6 first), is a no-op. Nothing is
 -- dropped, renamed or rewritten.
 --   * application.ssoAllowedEmails / ssoAllowedGroups / ssoAllowedEmailDomains (upstream 0203, SSO restriction #6072).
@@ -8,11 +8,11 @@
 --     backfill, made conditional: only rows that have no lastSessionAt yet get one.
 --   * organization_role.allowed_domains / require_https (upstream 0205, custom-role domain restriction).
 --   * webServerSettings.instanceOwnerId / pendingOwnerId / pendingOwnerExpiresAt and their foreign keys (upstream 0206,
---     single instance owner #5855) and the owner backfill. Upstream picks the oldest owner account across every
---     organization; the fork already treats the owner of the root organization (the oldest organization) as the owner of
---     the instance, so the backfill picks that user first and falls back to upstream's rule only when the oldest
---     organization has no owner. It never overwrites a stored owner. The runtime fallback (services/admin.ts
---     findFirstOwnerId) answers the same user, and also honours DOKPLOY_ROOT_ORGANIZATION_ID, which SQL cannot see.
+--     single instance owner #5855), WITHOUT upstream's owner backfill (which stores the oldest owner account across every
+--     organization). The fork already treats the owner of the root organization as the owner of the instance, and the root
+--     organization can be pinned with DOKPLOY_ROOT_ORGANIZATION_ID, which SQL cannot see: a stored value would win over
+--     that pin. Left NULL, the owner is resolved at run time by services/admin.ts findFirstOwnerId (root organization's
+--     oldest owner member, else upstream's oldest owner account) until an ownership transfer stores one.
 --   * organization.require_sensitive_action_verification and session.sensitive_verified_at (upstream 0207, identity
 --     verification for sensitive actions #6110; off by default).
 --   * shmSize on application, mariadb, mongo, mysql, postgres and redis (#3978). Upstream v0.31.5 ships the schema column
@@ -41,21 +41,4 @@ EXCEPTION WHEN duplicate_object THEN null; END $$;--> statement-breakpoint
 DO $$ BEGIN
 	ALTER TABLE "webServerSettings" ADD CONSTRAINT "webServerSettings_pendingOwnerId_user_id_fk" FOREIGN KEY ("pendingOwnerId") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;
 EXCEPTION WHEN duplicate_object THEN null; END $$;--> statement-breakpoint
-UPDATE "user" SET "lastSessionAt" = now() at time zone 'utc' WHERE "lastSessionAt" IS NULL;--> statement-breakpoint
-UPDATE "webServerSettings" SET "instanceOwnerId" = COALESCE(
-	(
-		SELECT "member"."user_id" FROM "member"
-		WHERE "member"."role" = 'owner'
-			AND "member"."organization_id" = (
-				SELECT "organization"."id" FROM "organization"
-				ORDER BY "organization"."created_at" ASC, "organization"."id" ASC LIMIT 1
-			)
-		ORDER BY "member"."created_at" ASC, "member"."id" ASC LIMIT 1
-	),
-	(
-		SELECT "member"."user_id" FROM "member"
-		INNER JOIN "user" ON "user"."id" = "member"."user_id"
-		WHERE "member"."role" = 'owner'
-		ORDER BY "user"."createdAt" ASC LIMIT 1
-	)
-) WHERE "instanceOwnerId" IS NULL;
+UPDATE "user" SET "lastSessionAt" = now() at time zone 'utc' WHERE "lastSessionAt" IS NULL;
