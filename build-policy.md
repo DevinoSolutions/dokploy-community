@@ -8,7 +8,7 @@ permalink: /build-policy/
 
 Dokploy can already point an application at a build server and a registry. Dokploy Community Edition adds an organization-wide **build policy** on top: one setting that makes Dokploy the only builder for your applications sourced from github.com. The build runs on your build server, the image is pushed to your registry, and the swarm service is updated **by digest**, so CI can wait for that exact image instead of building a second copy. Upstream Dokploy v0.30.8 has no build policy. The fork adds it, and it is off by default.
 
-See also the [home page](https://dokploy-community.devino.ca/), the [FAQ](https://dokploy-community.devino.ca/faq/) and the related [deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/).
+See also the [home page](https://dokploy-community.devino.ca/), the [FAQ](https://dokploy-community.devino.ca/faq/), the related [deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/) and the [deploy webhooks](https://dokploy-community.devino.ca/webhooks/) that trigger builds.
 
 ## What it does
 

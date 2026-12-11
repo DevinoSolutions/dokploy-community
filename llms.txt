@@ -2,6 +2,12 @@
 
 > Dokploy Community Edition is a self-hosted community fork of Dokploy, the platform for deploying applications, databases and Docker Compose stacks. It is upstream Dokploy v0.31.4 plus fork-original features and fixes ported 1:1 with credit to their authors, native integrations (Uptimely, Snapvisor, DoDomain, Sendly, Notifly), a remote MCP server and fork-only security hardening. It is not affiliated with the Dokploy project. Switching from official Dokploy keeps all data, and switching back is supported.
 
+## Documentation
+
+- [Documentation index](https://dokploy-community.devino.ca/docs/): Every page of the site grouped as getting started, deploying, integrations and reference, each with a short summary.
+- [Changelog](https://dokploy-community.devino.ca/changelog/): Release notes for the newest versions of Dokploy Community Edition, latest version first, with upgrade notes. Older releases are in CHANGELOG.md and on GitHub Releases.
+- [Dokploy vs Community Edition](https://dokploy-community.devino.ca/dokploy-vs-community-edition/): An honest comparison with official Dokploy: what is the same, what the fork adds, what it leaves to upstream, the licence notes for enterprise features and how to switch in both directions.
+
 ## Install and upgrade
 
 - [README: install, switch from Dokploy, features](https://github.com/DevinoSolutions/dokploy-community#readme): Fresh install with `curl -sSL https://dokploy-community.devino.ca/install.sh | sh`, one-command switch from official Dokploy with `docker service update --image ghcr.io/devinosolutions/dokploy-community:v0.31.4-community.6 --with-registry-auth dokploy`, and the full feature list.
@@ -19,6 +25,11 @@
 - [Enforced remote builds](https://dokploy-community.devino.ca/build-policy/): The organization build policy: build on the build server, push to the registry, deploy by digest, exclusions, break-glass local builds, required GitHub checks, coalescing and rollback by digest. Off by default.
 - [Deploy queue controls](https://dokploy-community.devino.ca/deploy-queue/): Deploy with priority ahead of waiting jobs, remove one waiting deploy, and clean only duplicate queued deploys.
 - [Compose rolling replace](https://dokploy-community.devino.ca/compose-rolling-replace/): Opt-in start-before-stop redeploys for selected Compose services, with eligibility rules, cancel behavior and limits.
+- [API keys and REST API](https://dokploy-community.devino.ca/api/): Create a Dokploy API key under Settings, Profile, call the REST API at /api/<router>.<procedure> with the x-api-key header, find the OpenAPI document, and handle expiry, rate limits (HTTP 429 with Retry-After) and usage quotas.
+- [Deploy webhooks](https://dokploy-community.devino.ca/webhooks/): The per-service webhook URL with a refresh token, GitHub App, GitLab, Gitea, Bitbucket and registry events, the 25 MB payload limit, GitLab merge request author authorization and the reasons a push is ignored.
+- [Dokploy with Tailscale](https://dokploy-community.devino.ca/tailscale/): Running Dokploy on Tailscale or private IPs: installing on a private address, HTTPS with custom certificates, a custom certificate resolver or Cloudflare Tunnel, deploying through GitHub Deployments without inbound access, and the limits.
+- [Cloudflare Tunnel and Access](https://dokploy-community.devino.ca/cloudflare-tunnel/): Publish a domain through a Cloudflare Tunnel with no open origin ports, what Dokploy creates on the Cloudflare side, and Cloudflare Access protection by email and email domain.
+- [Backups and restore](https://dokploy-community.devino.ca/backups/): Database, volume and Dokploy server backups to S3, SFTP or rclone destinations, encryption at rest, restore, backup policies and the Backup Center.
 - [Built-in MCP server](https://github.com/DevinoSolutions/dokploy-community#remote-mcp-server-with-oauth-fork-original): Dokploy serves its own remote MCP server at `https://<your-dokploy>/api/mcp` with OAuth sign-in, so Claude Code and other MCP clients need no local process and no API key: `claude mcp add --transport http --scope user dokploy https://<host>/api/mcp`, then authenticate in the browser. An API key in the `x-api-key` header also works.
 
 ## FAQ

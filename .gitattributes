@@ -19,3 +19,5 @@ patches/*.patch text eol=lf
 *.sh text eol=lf
 apps/dokploy/__test__/gha-connect/fixtures/** text eol=lf
 apps/dokploy/__test__/gha-connect/job-log-fixture/** text eol=lf
+# The site test imports this script; a CRLF checkout breaks its shebang.
+scripts/generate-changelog-page.mjs text eol=lf
