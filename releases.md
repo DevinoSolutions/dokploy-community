@@ -9,7 +9,40 @@ generated_by: "node scripts/generate-changelog-page.mjs"
 
 Release notes for Dokploy Community Edition, newest first. The same notes, with the full credited change lists, are on [GitHub Releases](https://github.com/DevinoSolutions/dokploy-community/releases).
 
-Latest version: **v0.31.5-community.1**. To move an existing Dokploy over, see [Switching from official Dokploy](https://dokploy-community.devino.ca/#switching-from-official-dokploy). The install and update commands are under [Fresh install](https://dokploy-community.devino.ca/#fresh-install). All pages are listed in the [documentation](https://dokploy-community.devino.ca/docs/).
+Latest version: **v0.31.8-community.1**. To move an existing Dokploy over, see [Switching from official Dokploy](https://dokploy-community.devino.ca/#switching-from-official-dokploy). The install and update commands are under [Fresh install](https://dokploy-community.devino.ca/#fresh-install). All pages are listed in the [documentation](https://dokploy-community.devino.ca/docs/).
+
+## New in v0.31.8-community.1
+
+Upgrade notes, please read before updating:
+
+- **One new database migration, `0243_upstream_v0_31_8`.** It is additive and guarded, so it is safe to re-run.
+- **Compose deploys now run `docker login` for each saved registry on the deploy host first.** It is skipped for stacks that have their own registry configuration, and for a registry host that two saved registries share. Each login is capped at 60 seconds, and a failed login never fails the deploy.
+- **Backup destination encryption keys that you save or change after the upgrade are stored encrypted.** Existing keys are not touched and existing backups stay restorable. If you roll back to v0.31.5-community.1, re-enter any key that was saved after the upgrade. A stored key cannot be changed, only kept.
+- **New database dump file names start with the backup's app name.** Retention only removes that backup's own files.
+- **Redeploys wait for the swarm rollout to finish**, so they take a little longer.
+- **The fork keeps its own backup folder layout.** Upstream's prefix-first folders are not taken. The default Traefik version stays 3.7.16.
+- **Upstream's Cloud Servers code is present but inactive** on self-hosted installs.
+
+This release moves the base from upstream Dokploy v0.31.5 to **v0.31.8** (upstream v0.31.6, v0.31.7 and v0.31.8) and includes everything in v0.31.5-community.1.
+
+**Upstream highlights.**
+
+- Registries: compose deploys log in to the organization's saved registries before deploying (#6134).
+- Backups: S3 backup destinations can be encrypted, with a key per destination (#6211). Retention is scoped to each backup's own files (#6163).
+- Swarm: failed service rollouts are now reported (#5776). Services can use a configurable log driver (#6153).
+- Applications: an opt-in high availability mode for stateless apps (#6199).
+- Fixes: container log streams stop when the browser leaves early (#6165), cleaning up old deployment logs no longer leaves a service stuck on running (#6167), the server exits with an error when Next.js fails to start (#6168), global search results are ranked by relevance (#6194), and the monitoring metrics query reports an error when reading rows fails (#6058).
+- Interface: the app shell, service pages, docker, monitoring, overview and settings pages are usable on phones (#6054 to #6057), the sidebar no longer shifts the layout when it collapses (#5810), and the request log sheet scrolls (#5520).
+- Dependencies: Dependabot alerts patched (cross-spawn, ws, engine.io, glob, minimatch, fast-xml-parser) (#6195).
+
+**Decisions in the fork's sync.**
+
+- The fork's registry login keeps the password on stdin and out of logs. Upstream's login code was rebuilt on it, and the saved credentials are read with the password included.
+- The fork's backup encryption is kept. Its settings are passed as environment variables, and it supports a second password and filename modes. From upstream it takes encrypted storage of the key, the immutable stored key, a 16 character minimum for new keys, and a refusal to back up with a key that cannot be decrypted.
+- Upstream's prefix-first backup folders (#6164) are not taken. The fork keeps its folder layout, and its restore checks stay.
+- The one migration `0243_upstream_v0_31_8` covers upstream's Cloud Servers table and the swarm log driver column. Upstream's `shm_size` and backup encryption columns already exist from fork migrations 0242 and 0180.
+
+**Not included yet.** Upstream v0.31.9 to v0.31.11. v0.31.9 moves the dashboard to TanStack Start, so it is planned as separate work.
 
 ## New in v0.31.5-community.1
 
@@ -382,20 +415,6 @@ Upgrade notes: no database migration and no API change, so an image-only rollbac
 
 - The "GitHub Actions · waiting for the first release" pill truncates with an ellipsis inside narrow service headers (390 px) instead of squeezing the service name, and carries the full text as its title.
 - Before the first release the pill is a plain badge: no button, no hover, no click. Once a run exists it opens the run modal as before.
-
-## New in v0.30.8-community.48
-
-Polish for the GitHub Actions provider before its first adopter: honest origin header, clear connect-time refusals, one image name everywhere.
-
-Upgrade notes: no database migration and no API change beyond an additive optional `image` input on the workflow snippet and the new refusal messages, so an image-only rollback to v0.30.8-community.47 keeps working. Nothing to configure. This release includes everything in v0.30.8-community.47.
-
-**GitHub Actions provider follow-ups** (#604, T-13896).
-
-- The service header shows the GitHub Actions origin for a connected service ("GitHub Actions · waiting for the first release", then "GitHub Actions") instead of "Built on Dokploy". The waiting pill no longer opens a stale Dokploy build in the run modal.
-- Connect and Test connection refuse an application whose running image sits outside the namespace a release can pin, with a clear message, and refuse "Pick a repository first" instead of reporting "builds from ?/?".
-- One shared image derivation feeds the generated workflow, the status panel ("Image" / "Expected image", plus a hint for compose services) and Connect, so the same image name shows everywhere.
-- The generated workflow's release job only runs on the tracked branch, the buildx cache is scoped per service key, the branch is quoted, and a note covers private GitHub Container Registry packages.
-- The home page and table titles only strip a numeric `[run N.M]` trailer.
 
 ## Older releases
 
