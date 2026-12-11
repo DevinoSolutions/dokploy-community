@@ -37,13 +37,44 @@ const DOCKER_HUB_HOSTS = new Set([
 	"index.docker.io/v1",
 ]);
 
-export const registryLoginHostKey = (registryUrl: string | null | undefined) => {
+export const registryLoginHostKey = (
+	registryUrl: string | null | undefined,
+) => {
 	const host = (registryUrl ?? "")
 		.trim()
 		.toLowerCase()
 		.replace(/^https?:\/\//, "")
 		.replace(/\/+$/, "");
 	return DOCKER_HUB_HOSTS.has(host) ? "docker.io" : host;
+};
+
+/**
+ * How long one registry login of a compose deploy may take. A registry that
+ * does not answer must not hold the deploy: past this the deploy goes on (and
+ * logs why), as it does after a failed login.
+ */
+export const ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS = 60_000;
+
+const withLoginTimeout = async (login: () => Promise<void>) => {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await Promise.race([
+			login(),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() =>
+						reject(
+							new Error(
+								`no answer after ${ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS / 1000} s`,
+							),
+						),
+					ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS,
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
 };
 
 /**
@@ -105,25 +136,27 @@ export const loginOrganizationRegistries = async (
 			continue;
 		}
 		try {
-			let ecrAuthPassword: string | undefined;
-			if (entry.registryType === "awsEcr") {
-				const token = await getECRAuthToken({
-					awsAccessKeyId: entry.awsAccessKeyId || "",
-					awsSecretAccessKey: entry.awsSecretAccessKey || "",
-					awsRegion: entry.awsRegion || "",
-				});
-				ecrAuthPassword = token.password;
-			}
-			await runDockerLogin(
-				{
-					registryType: entry.registryType,
-					registryUrl: entry.registryUrl,
-					username: entry.username,
-					password: entry.password,
-					ecrAuthPassword,
-				},
-				serverId,
-			);
+			await withLoginTimeout(async () => {
+				let ecrAuthPassword: string | undefined;
+				if (entry.registryType === "awsEcr") {
+					const token = await getECRAuthToken({
+						awsAccessKeyId: entry.awsAccessKeyId || "",
+						awsSecretAccessKey: entry.awsSecretAccessKey || "",
+						awsRegion: entry.awsRegion || "",
+					});
+					ecrAuthPassword = token.password;
+				}
+				await runDockerLogin(
+					{
+						registryType: entry.registryType,
+						registryUrl: entry.registryUrl,
+						username: entry.username,
+						password: entry.password,
+						ecrAuthPassword,
+					},
+					serverId,
+				);
+			});
 		} catch (error) {
 			const reason = [entry.password, entry.awsSecretAccessKey].reduce<string>(
 				(text, secret) => (secret ? text.split(secret).join("***") : text),

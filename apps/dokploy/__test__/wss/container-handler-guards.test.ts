@@ -25,6 +25,7 @@ vi.mock("@dokploy/server", () => ({
 		return state.isCloud;
 	},
 	findServerById: mockFindServerById,
+	isAuditStreamEnabled: vi.fn(() => false),
 	validateRequest: vi.fn(async () => ({
 		user: { id: "user-1" },
 		session: { activeOrganizationId: "org-1" },
@@ -32,6 +33,10 @@ vi.mock("@dokploy/server", () => ({
 	reportUnexpectedError: vi.fn(),
 	execAsync: vi.fn(),
 	paths: vi.fn(),
+}));
+// Upstream #6131 plan gate (Dokploy Cloud only): always open here.
+vi.mock("@/server/wss/plan", () => ({
+	hasPlanOverWss: vi.fn(async () => true),
 }));
 vi.mock("@/server/wss/authorize", () => ({
 	canAccessDockerOverWss: vi.fn(async () => true),

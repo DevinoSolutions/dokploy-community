@@ -56,13 +56,11 @@ const KEY = "0123456789abcdef-key";
 describe("getRclonePathAndFlags with destination encryption", () => {
 	it("writes plain when encryption is off, even with a stored key", async () => {
 		const dest = destination({ encryptionKey: KEY });
-		await expect(getRclonePathAndFlags(dest, "app/x.sql.gz")).resolves.toEqual(
-			{
-				flags: getS3Credentials(dest),
-				path: ":s3:bucket/app/x.sql.gz",
-				envVars: "",
-			},
-		);
+		await expect(getRclonePathAndFlags(dest, "app/x.sql.gz")).resolves.toEqual({
+			flags: getS3Credentials(dest),
+			path: ":s3:bucket/app/x.sql.gz",
+			envVars: "",
+		});
 	});
 
 	it("writes through crypt with the passwords in the environment", async () => {
@@ -72,7 +70,9 @@ describe("getRclonePathAndFlags with destination encryption", () => {
 		);
 		expect(result.path).toBe(":crypt:app/x.sql.gz");
 		expect(result.envVars).toContain("RCLONE_CRYPT_REMOTE=':s3:bucket'");
-		expect(result.envVars).toContain(`RCLONE_CRYPT_PASSWORD='obscured(${KEY})'`);
+		expect(result.envVars).toContain(
+			`RCLONE_CRYPT_PASSWORD='obscured(${KEY})'`,
+		);
 		expect(result.flags.join(" ")).not.toContain(KEY);
 	});
 

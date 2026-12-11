@@ -698,8 +698,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 												<FormDescription>
 													<KeyRound className="mr-1 inline h-3 w-3" />
 													Main encryption password, at least 16 characters.
-													Store securely - lost passwords cannot be
-													recovered.
+													Store securely - lost passwords cannot be recovered.
 													{hasStoredKey &&
 														" It cannot be changed once saved, or the backups it encrypted could no longer be restored."}
 												</FormDescription>

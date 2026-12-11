@@ -25,21 +25,18 @@ const RCLONE_IMAGE = "rclone/rclone:1.68.2";
 const state = vi.hoisted(() => ({ dir: "" }));
 
 const runRclone = (command: string) =>
-	execFileSync(
-		"docker",
-		[
-			"run",
-			"--rm",
-			"-i",
-			"-v",
-			`${state.dir}:/data`,
-			"--entrypoint",
-			"sh",
-			RCLONE_IMAGE,
-			"-c",
-			command.replace(/\\?:s3\\?:bucket/g, "/data"),
-		],
-	);
+	execFileSync("docker", [
+		"run",
+		"--rm",
+		"-i",
+		"-v",
+		`${state.dir}:/data`,
+		"--entrypoint",
+		"sh",
+		RCLONE_IMAGE,
+		"-c",
+		command.replace(/\\?:s3\\?:bucket/g, "/data"),
+	]);
 
 vi.mock("@dokploy/server/services/destination", () => ({
 	findDestinationById: async () => ({

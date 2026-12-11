@@ -1,6 +1,7 @@
 import { db } from "@dokploy/server/db";
 import {
 	loginOrganizationRegistries,
+	ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS,
 	registryLoginHostKey,
 } from "@dokploy/server/services/registry";
 import { ExecError } from "@dokploy/server/utils/process/ExecError";
@@ -188,7 +189,10 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 	it("logs the failure without the password and continues", async () => {
 		findMany.mockResolvedValue([gitlab, ghcr] as never);
 		localExec.mockImplementation(async (command: string) => {
-			if (command.includes("registry.gitlab.com") && command.includes("login")) {
+			if (
+				command.includes("registry.gitlab.com") &&
+				command.includes("login")
+			) {
 				throw new Error("unauthorized: bad token glpat-secret");
 			}
 			return { stdout: "", stderr: "" };
@@ -234,6 +238,33 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 		await expect(
 			loginOrganizationRegistries("org-1", "server-1", logPath),
 		).resolves.toBeUndefined();
+	});
+
+	it("goes on with the deploy when a registry does not answer", async () => {
+		vi.useFakeTimers();
+		try {
+			findMany.mockResolvedValue([gitlab, ghcr] as never);
+			localExec.mockImplementation(async (command: string) => {
+				if (command.startsWith("docker login 'registry.gitlab.com'")) {
+					return new Promise(() => {});
+				}
+				return { stdout: "", stderr: "" };
+			});
+
+			const done = loginOrganizationRegistries("org-1", null, logPath);
+			await vi.advanceTimersByTimeAsync(ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS);
+			await expect(done).resolves.toBeUndefined();
+
+			const warning = localExec.mock.calls
+				.map(([command]) => command)
+				.find((command) => command.startsWith("echo"));
+			expect(warning).toContain(
+				"Could not log in to registry GitLab: no answer after 60 s",
+			);
+			expect(loginCalls()).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("does not fail the deploy when the registries cannot be read", async () => {
