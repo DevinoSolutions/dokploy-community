@@ -1211,8 +1211,8 @@ describe("pages site: repository files", () => {
 			const domainForm = read(
 				"apps/dokploy/components/dashboard/application/domains/handle-domain.tsx",
 			);
-			expect(domainForm).toContain("Custom Certificate Resolver");
-			expect(body).toContain("Custom Certificate Resolver");
+			expect(domainForm).toContain("Resolver Name");
+			expect(body).toContain("Resolver Name");
 			expect(
 				read("apps/dokploy/components/dashboard/settings/wildcard-domain.tsx"),
 			).toContain("is not configured automatically");

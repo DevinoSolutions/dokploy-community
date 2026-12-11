@@ -6,7 +6,11 @@ import {
 } from "@dokploy/server/services/proprietary/scim";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { createTRPCRouter, enterpriseProcedure } from "@/server/api/trpc";
+import {
+	createTRPCRouter,
+	enterpriseProcedure,
+	requireSensitiveVerification,
+} from "@/server/api/trpc";
 
 /** Managed SCIM connection ids are opaque and namespaced by the plugin. */
 const connectionIdSchema = z
@@ -58,6 +62,7 @@ export const scimRouter = createTRPCRouter({
 	}),
 	/** Creates a connection and returns its bearer token once. */
 	generateToken: enterpriseProcedure
+		.use(requireSensitiveVerification)
 		.input(
 			z
 				.object({ expiresInDays: tokenDaysSchema.optional() })
@@ -84,6 +89,7 @@ export const scimRouter = createTRPCRouter({
 		}),
 	/** Issues an overlapping replacement token for an existing connection. */
 	rotateToken: enterpriseProcedure
+		.use(requireSensitiveVerification)
 		.input(
 			z.object({
 				connectionId: connectionIdSchema,
@@ -113,6 +119,7 @@ export const scimRouter = createTRPCRouter({
 	 * users lose their SCIM-managed state. Irreversible.
 	 */
 	deleteProvider: enterpriseProcedure
+		.use(requireSensitiveVerification)
 		.input(z.object({ connectionId: connectionIdSchema }))
 		.mutation(async ({ ctx, input }) => {
 			const organizationId = ctx.session.activeOrganizationId;

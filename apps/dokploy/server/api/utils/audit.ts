@@ -4,6 +4,7 @@ import { createAuditLog } from "@dokploy/server/services/proprietary/audit-log";
 interface AuditCtx {
 	user: { id: string; email: string; role: string };
 	session: { activeOrganizationId: string };
+	auditRequestId?: string;
 }
 
 interface AuditEvent {
@@ -27,5 +28,10 @@ export const audit = (ctx: AuditCtx, event: AuditEvent) =>
 		userId: ctx.user.id,
 		userEmail: ctx.user.email,
 		userRole: ctx.user.role,
+		requestId: ctx.auditRequestId,
 		...event,
 	});
+
+// Kept in their own module so tests that mock this file (audit only) do not
+// also replace the filter the tRPC audit middleware runs on every call.
+export { SENSITIVE_QUERY_PATHS, shouldAuditProcedure } from "./audit-filter";

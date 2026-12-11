@@ -27,6 +27,9 @@ vi.mock("@dokploy/server", async () => {
 });
 
 vi.mock("@dokploy/server/services/permission", () => ({
+	// Upstream custom-role domain restriction (#6090): no restriction here.
+	getDomainRestriction: vi.fn(async () => null),
+	assertNoTraefikLabels: vi.fn(async () => undefined),
 	assertEnvironmentInOrganization: vi.fn(),
 	checkServicePermissionAndAccess: mocks.checkServicePermissionAndAccess,
 	checkServiceAccess: vi.fn(),

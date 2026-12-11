@@ -42,7 +42,12 @@ import { audit } from "@/server/api/utils/audit";
 import { assertVolumeBackupLimit } from "@/server/api/utils/plan-limits";
 import { assertVolumeNameForService } from "@/server/api/utils/volume-binding";
 import { removeJob, schedule, updateJob } from "@/server/utils/backup";
-import { createTRPCRouter, protectedProcedure, withPermission } from "../trpc";
+import {
+	createTRPCRouter,
+	protectedProcedure,
+	requireSensitiveVerification,
+	withPermission,
+} from "../trpc";
 
 const VOLUME_BACKUP_SERVICE_TYPES = {
 	applicationId: "application",
@@ -206,6 +211,7 @@ export const volumeBackupsRouter = createTRPCRouter({
 			return toVolumeBackupReadView(vb);
 		}),
 	delete: protectedProcedure
+		.use(requireSensitiveVerification)
 		.input(
 			z.object({
 				volumeBackupId: z.string().min(1),
@@ -326,6 +332,7 @@ export const volumeBackupsRouter = createTRPCRouter({
 			}
 		}),
 	restoreVolumeBackupWithLogs: withPermission("volumeBackup", "restore")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				enabled: false,

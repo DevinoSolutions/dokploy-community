@@ -262,7 +262,8 @@ describe("host schedules belong to the organization that owns the instance", () 
 				scheduleType: "dokploy-server",
 				serverId: null,
 			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			// Refused as an immutable target (upstream v0.31.5) before any host check.
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.updateSchedule).not.toHaveBeenCalled();
 	});
 

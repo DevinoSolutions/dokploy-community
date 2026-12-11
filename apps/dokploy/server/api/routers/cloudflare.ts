@@ -16,6 +16,7 @@ import {
 	adminProcedure,
 	createTRPCRouter,
 	protectedProcedure,
+	requireSensitiveVerification,
 } from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
 import {
@@ -69,6 +70,7 @@ const getCloudflareInOrg = async (
  */
 export const cloudflareRouter = createTRPCRouter({
 	create: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiCreateCloudflare)
 		.mutation(async ({ input, ctx }) => {
 			try {
@@ -232,6 +234,7 @@ export const cloudflareRouter = createTRPCRouter({
 			});
 		}),
 	remove: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiRemoveCloudflare)
 		.mutation(async ({ input, ctx }) => {
 			const integration = await getCloudflareInOrg(
@@ -267,6 +270,7 @@ export const cloudflareRouter = createTRPCRouter({
 			return result ? redactCloudflare(result) : undefined;
 		}),
 	update: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiUpdateCloudflare)
 		.mutation(async ({ input, ctx }) => {
 			const integration = await getCloudflareInOrg(

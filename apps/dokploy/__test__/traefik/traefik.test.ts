@@ -57,6 +57,9 @@ const baseApp: ApplicationNested = {
 	previewPort: 3000,
 	previewLimit: 0,
 	previewForwardAuthEnabled: false,
+	ssoAllowedEmails: null,
+	ssoAllowedGroups: null,
+	ssoAllowedEmailDomains: null,
 	previewCustomCertResolver: null,
 	previewWildcard: "",
 	previewDockerImage: null,
@@ -141,6 +144,7 @@ const baseApp: ApplicationNested = {
 	username: null,
 	dockerContextPath: null,
 	stopGracePeriodSwarm: null,
+	shmSize: null,
 	ulimitsSwarm: null,
 };
 

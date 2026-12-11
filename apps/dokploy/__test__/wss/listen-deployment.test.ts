@@ -69,6 +69,8 @@ vi.mock("@dokploy/server/services/preview-deployment", () => ({
 }));
 vi.mock("@dokploy/server/services/backup", () => ({ findBackupById: vi.fn() }));
 vi.mock("@dokploy/server/services/schedule", () => ({
+	// runCommand re-checks the stored target; these rows are valid.
+	assertScheduleTarget: () => {},
 	assertHostScheduleAccess: vi.fn(),
 	assertScheduleOrganization: vi.fn(),
 }));

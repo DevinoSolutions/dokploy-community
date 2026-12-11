@@ -283,6 +283,8 @@ export const AddDomain = ({ id, type, domainId = "", children }: Props) => {
 	// the owning project id is already in hand — thread it through so the
 	// generated domain honours the project/organization wildcard base.
 	const projectId = application?.environment?.projectId ?? undefined;
+	const { data: domainRestriction, isPending: restrictionPending } =
+		api.domain.restriction.useQuery(undefined, { enabled: isOpen });
 
 	const { data: canGenerateTraefikMeDomains } =
 		api.domain.canGenerateTraefikMeDomains.useQuery(
@@ -484,7 +486,19 @@ export const AddDomain = ({ id, type, domainId = "", children }: Props) => {
 				middlewares: [],
 			});
 		}
-	}, [form, data, isPending, domainId]);
+	}, [form, data, isOpen, domainId]);
+
+	useEffect(() => {
+		if (
+			isOpen &&
+			!domainId &&
+			domainRestriction?.requireHttps &&
+			!form.getFieldState("https").isDirty
+		) {
+			form.setValue("https", true);
+			form.setValue("certificateType", "letsencrypt");
+		}
+	}, [form, isOpen, domainId, domainRestriction]);
 
 	// Separate effect for handling custom cert resolver validation
 	useEffect(() => {
@@ -886,49 +900,58 @@ export const AddDomain = ({ id, type, domainId = "", children }: Props) => {
 																{...field}
 															/>
 														</FormControl>
-														<TooltipProvider delayDuration={0}>
-															<Tooltip>
-																<TooltipTrigger asChild>
-																	<Button
-																		variant="secondary"
-																		type="button"
-																		isLoading={isLoadingGenerate}
-																		onClick={() => {
-																			generateDomain({
-																				appName: application?.appName || "",
-																				serverId: application?.serverId || "",
-																				projectId,
-																			})
-																				.then((generated) => {
-																					field.onChange(generated.domain);
+														{!restrictionPending && !domainRestriction && (
+															<TooltipProvider delayDuration={0}>
+																<Tooltip>
+																	<TooltipTrigger asChild>
+																		<Button
+																			variant="secondary"
+																			type="button"
+																			isLoading={isLoadingGenerate}
+																			onClick={() => {
+																				generateDomain({
+																					appName: application?.appName || "",
+																					serverId: application?.serverId || "",
+																					projectId,
 																				})
-																				.catch((err) => {
-																					toast.error(err.message);
-																				});
-																		}}
+																					.then((generated) => {
+																						field.onChange(generated.domain);
+																					})
+																					.catch((err) => {
+																						toast.error(err.message);
+																					});
+																			}}
+																		>
+																			<Dices className="size-4 text-muted-foreground" />
+																		</Button>
+																	</TooltipTrigger>
+																	<TooltipContent
+																		side="left"
+																		sideOffset={5}
+																		className="max-w-56"
 																	>
-																		<Dices className="size-4 text-muted-foreground" />
-																	</Button>
-																</TooltipTrigger>
-																<TooltipContent
-																	side="left"
-																	sideOffset={5}
-																	className="max-w-56"
-																>
-																	{generatedBaseDomain ? (
-																		<p>
-																			Generate a domain under{" "}
-																			<span className="font-mono">
-																				*.{generatedBaseDomain}
-																			</span>
-																		</p>
-																	) : (
-																		<p>Generate sslip.io domain</p>
-																	)}
-																</TooltipContent>
-															</Tooltip>
-														</TooltipProvider>
+																		{generatedBaseDomain ? (
+																			<p>
+																				Generate a domain under{" "}
+																				<span className="font-mono">
+																					*.{generatedBaseDomain}
+																				</span>
+																			</p>
+																		) : (
+																			<p>Generate sslip.io domain</p>
+																		)}
+																	</TooltipContent>
+																</Tooltip>
+															</TooltipProvider>
+														)}
 													</div>
+													{domainRestriction && (
+														<FormDescription>
+															Allowed: {domainRestriction.patterns.join(", ")}
+															{domainRestriction.requireHttps &&
+																" (HTTPS required)"}
+														</FormDescription>
+													)}
 												</>
 											)}
 
@@ -1189,9 +1212,11 @@ export const AddDomain = ({ id, type, domainId = "", children }: Props) => {
 															)}
 															{field.value === "custom" && (
 																<>
-																	<strong>Custom</strong> uses a Traefik cert
-																	resolver by name (defined in your static
-																	configuration).
+																	<strong>Custom Resolver</strong> gets a
+																	certificate from a cert resolver you added to
+																	Traefik's static configuration (
+																	<code>traefik.yml</code>). For a certificate
+																	you uploaded, use <strong>None</strong>.
 																</>
 															)}
 															{!field.value &&
@@ -1210,20 +1235,15 @@ export const AddDomain = ({ id, type, domainId = "", children }: Props) => {
 												render={({ field }) => {
 													return (
 														<FormItem>
-															<FormLabel>Custom Certificate Resolver</FormLabel>
+															<FormLabel>Resolver Name</FormLabel>
 															<FormDescription>
-																Enter the <strong>name</strong> of a Traefik
-																cert resolver defined in your static
-																configuration (e.g. <code>letsencrypt</code>) —
-																not certificate or private key content. To use a
-																certificate you pasted in the Certificates
-																section, choose <strong>None</strong> instead
-																and Traefik will match it by SNI.
+																The resolver's name in your Traefik static
+																configuration, e.g. <code>myresolver</code>.
 															</FormDescription>
 															<FormControl>
 																<Input
 																	className="w-full"
-																	placeholder="e.g. letsencrypt"
+																	placeholder="e.g. myresolver"
 																	{...field}
 																	value={field.value || ""}
 																	onChange={(e) => {

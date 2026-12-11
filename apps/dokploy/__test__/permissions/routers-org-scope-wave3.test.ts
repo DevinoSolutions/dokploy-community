@@ -504,7 +504,7 @@ describe("ai router is organization-scoped", () => {
 				domains: [],
 				configFiles: [],
 			} as never),
-		).resolves.toBeNull();
+		).resolves.toEqual({ skippedDomains: [] });
 		expect(createComposeByTemplate).toHaveBeenCalled();
 	});
 });

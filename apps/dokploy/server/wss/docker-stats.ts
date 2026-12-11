@@ -246,7 +246,9 @@ export const setupDockerStatsMonitoringSocketServer = (
 
 		let intervalId: ReturnType<typeof setInterval> | null = null;
 		intervalId = setInterval(async () => {
-			if (inFlight) return;
+			// Also stop polling for a socket that is closing before its close
+			// event arrives (upstream #5011).
+			if (inFlight || ws.readyState !== ws.OPEN) return;
 			inFlight = true;
 			try {
 				// Special case: when monitoring "dokploy" (the host system rather than a
@@ -323,8 +325,7 @@ export const setupDockerStatsMonitoringSocketServer = (
 				}
 				const stat = JSON.parse(stdout);
 
-				await recordAdvancedStats(stat, appName);
-				const data = await getLastAdvancedStatsFile(appName);
+				const data = await recordAdvancedStats(stat, appName);
 
 				ws.send(
 					JSON.stringify({

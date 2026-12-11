@@ -13,6 +13,7 @@ import { getDockerHost } from "../utils/docker";
 import { canAccessTerminalOverWss } from "./authorize";
 import { onGuardedConnection } from "./guard";
 import {
+	auditWssConnection,
 	parseResizeMessage,
 	parseTerminalSize,
 	setupLocalServerSSHKey,
@@ -99,6 +100,7 @@ export const setupTerminalWebSocketServer = (
 			url.searchParams.get("rows"),
 		);
 		const { user, session } = await validateRequest(req);
+		auditWssConnection(ws, req, { user, session });
 		if (!user || !session || !serverId) {
 			ws.close();
 			return;

@@ -28,6 +28,7 @@ import {
 	adminProcedure,
 	createTRPCRouter,
 	protectedProcedure,
+	requireSensitiveVerification,
 } from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
 import {
@@ -167,6 +168,7 @@ export const snapvisorRouter = createTRPCRouter({
 	}),
 
 	create: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiCreateSnapvisor)
 		.mutation(async ({ input, ctx }) => {
 			assertSelfHosted();
@@ -184,6 +186,7 @@ export const snapvisorRouter = createTRPCRouter({
 		}),
 
 	update: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiUpdateSnapvisor)
 		.mutation(async ({ input, ctx }) => {
 			assertSelfHosted();
@@ -200,19 +203,21 @@ export const snapvisorRouter = createTRPCRouter({
 			return presentIntegration(updated);
 		}),
 
-	remove: adminProcedure.mutation(async ({ ctx }) => {
-		assertSelfHosted();
-		const removed = await removeSnapvisor(ctx.session.activeOrganizationId);
-		if (removed) {
-			await audit(ctx, {
-				action: "delete",
-				resourceType: "snapvisor",
-				resourceId: removed.snapvisorId,
-				resourceName: removed.name,
-			});
-		}
-		return true;
-	}),
+	remove: adminProcedure
+		.use(requireSensitiveVerification)
+		.mutation(async ({ ctx }) => {
+			assertSelfHosted();
+			const removed = await removeSnapvisor(ctx.session.activeOrganizationId);
+			if (removed) {
+				await audit(ctx, {
+					action: "delete",
+					resourceType: "snapvisor",
+					resourceId: removed.snapvisorId,
+					resourceName: removed.name,
+				});
+			}
+			return true;
+		}),
 
 	testConnection: adminProcedure
 		.input(apiTestSnapvisorConnection)

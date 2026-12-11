@@ -10,18 +10,33 @@
 // import { getServerAuthSession } from "@/server/auth";
 import { db } from "@dokploy/server/db";
 import { server as serverTable } from "@dokploy/server/db/schema";
-import { hasValidLicense } from "@dokploy/server/index";
+import {
+	hasValidLicense,
+	IS_CLOUD,
+	isInstanceOwner,
+} from "@dokploy/server/index";
 import type { statements } from "@dokploy/server/lib/access-control";
+import {
+	emitAuditEvent,
+	isAuditStreamEnabled,
+	redactAuditValue,
+	requestAuditFields,
+} from "@dokploy/server/lib/audit-stream";
 import { validateRequestDetailed } from "@dokploy/server/lib/auth";
 import {
 	checkPermission,
 	resolvePermissions,
 } from "@dokploy/server/services/permission";
+import {
+	isSensitiveActionAllowed,
+	SENSITIVE_VERIFICATION_REQUIRED,
+} from "@dokploy/server/services/sensitive-action";
 import type { OpenApiMeta } from "@dokploy/trpc-openapi";
 import { initTRPC, TRPCError } from "@trpc/server";
 import type { CreateNextContextOptions } from "@trpc/server/adapters/next";
 import type { Session, User } from "better-auth";
 import { and, eq } from "drizzle-orm";
+import { nanoid } from "nanoid";
 import superjson from "superjson";
 import { ZodError } from "zod";
 import {
@@ -35,6 +50,7 @@ import {
 	mapAsyncIterableErrors,
 	type RemoteEndpoint,
 } from "./remote-unreachable";
+import { shouldAuditProcedure } from "./utils/audit-filter";
 
 type Resource = keyof typeof statements;
 type ActionOf<R extends Resource> = (typeof statements)[R][number];
@@ -186,6 +202,36 @@ const t = initTRPC
  */
 export const createTRPCRouter = t.router;
 
+const auditedProcedure = t.procedure.use(
+	async ({ ctx, path, type, getRawInput, next }) => {
+		if (!isAuditStreamEnabled()) return next();
+		const auditRequestId = nanoid();
+		const startedAt = Date.now();
+		const result = await next({ ctx: { auditRequestId } });
+		const errorCode = result.ok ? undefined : result.error.code;
+		if (shouldAuditProcedure(path, type, errorCode)) {
+			// The procedure already ran; a logging failure must not turn it into a 500.
+			try {
+				const input = await getRawInput().catch(() => undefined);
+				emitAuditEvent({
+					source: "trpc",
+					path,
+					type,
+					ok: result.ok,
+					errorCode,
+					durationMs: Date.now() - startedAt,
+					requestId: auditRequestId,
+					input: redactAuditValue(input),
+					...requestAuditFields(ctx.req, ctx.session, ctx.user),
+				});
+			} catch (error) {
+				console.error("[audit-stream] Failed to audit procedure:", error);
+			}
+		}
+		return result;
+	},
+);
+
 /**
  * Factory for building a server-side caller for a router. Primarily used in
  * tests to invoke procedures directly with a synthetic context.
@@ -305,9 +351,10 @@ export const remoteUnreachableMiddleware = t.middleware(
 
 /**
  * Base procedure. Every procedure below derives from it, so the middleware
- * above runs for all of them, outermost.
+ * above runs for all of them. The audit stream (upstream) wraps it, so an
+ * audited failure records the mapped SERVICE_UNAVAILABLE code.
  */
-const baseProcedure = t.procedure.use(remoteUnreachableMiddleware);
+const baseProcedure = auditedProcedure.use(remoteUnreachableMiddleware);
 
 /**
  * Public (unauthenticated) procedure
@@ -408,6 +455,47 @@ export const enterpriseProcedure = baseProcedure.use(async ({ ctx, next }) => {
 		},
 	});
 });
+
+export const selfHostedProcedure = protectedProcedure.use(({ next }) => {
+	if (IS_CLOUD) {
+		throw new TRPCError({
+			code: "BAD_REQUEST",
+			message: "This is not available on Dokploy Cloud",
+		});
+	}
+	return next();
+});
+
+export const instanceOwnerProcedure = selfHostedProcedure.use(
+	async ({ ctx, next }) => {
+		if (!(await isInstanceOwner(ctx.user.id))) {
+			throw new TRPCError({
+				code: "FORBIDDEN",
+				message: "Only the instance owner can do this",
+			});
+		}
+		return next();
+	},
+);
+
+export const requireSensitiveVerification = t.middleware(
+	async ({ ctx, next }) => {
+		const allowed = await isSensitiveActionAllowed({
+			sessionId: ctx.session?.id,
+			isApiKeyRequest: !!ctx.req?.headers?.["x-api-key"],
+			delegatedOrganizationId: ctx.session?.oauthClientId
+				? ctx.session.activeOrganizationId
+				: undefined,
+		});
+		if (!allowed) {
+			throw new TRPCError({
+				code: "FORBIDDEN",
+				message: SENSITIVE_VERIFICATION_REQUIRED,
+			});
+		}
+		return next();
+	},
+);
 
 /**
  * Permission-checked procedure factory.

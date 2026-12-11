@@ -1681,6 +1681,13 @@
       "when": 1796704029198,
       "tag": "0241_vault_provider_credential_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1796952056555,
+      "tag": "0242_upstream_v0_31_5",
+      "breakpoints": true
     }
   ]
 }

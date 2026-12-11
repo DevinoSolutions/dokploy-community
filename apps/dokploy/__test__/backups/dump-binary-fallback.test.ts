@@ -107,7 +107,7 @@ describe("backup commands use the resolved binary", () => {
 		expect(command).toContain("command -v mysqldump");
 		expect(command).toContain("DUMP_BIN=mariadb-dump");
 		expect(command).toContain(
-			'"$DUMP_BIN" --default-character-set=utf8mb4 -u root --password="$DB_PASS" --single-transaction --no-tablespaces --quick "$DB_NAME" | gzip',
+			'"$DUMP_BIN" --default-character-set=utf8mb4 -u root --password="$DB_PASS" --single-transaction --no-tablespaces --quick --routines --events "$DB_NAME" | gzip',
 		);
 		expect(command).toContain("set -o pipefail");
 	});

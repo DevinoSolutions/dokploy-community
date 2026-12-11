@@ -169,6 +169,7 @@ import {
 	enterpriseProcedure,
 	protectedProcedure,
 	publicProcedure,
+	requireSensitiveVerification,
 	withPermission,
 } from "../trpc";
 
@@ -505,6 +506,7 @@ export const settingsRouter = createTRPCRouter({
 			return true;
 		}),
 	cleanUnusedVolumes: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiServerSchema)
 		.mutation(async ({ input, ctx }) => {
 			await assertServerInOrganization(
@@ -575,6 +577,7 @@ export const settingsRouter = createTRPCRouter({
 			await cleanupBuilders(input?.serverId, { all });
 		}),
 	cleanDockerPrune: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(builderPruneInput.optional())
 		.mutation(async ({ input, ctx }) => {
 			await assertServerInOrganization(
@@ -609,6 +612,7 @@ export const settingsRouter = createTRPCRouter({
 			return true;
 		}),
 	cleanAll: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(cleanAllInput.optional())
 		.mutation(async ({ input, ctx }) => {
 			await assertServerInOrganization(
@@ -705,6 +709,7 @@ export const settingsRouter = createTRPCRouter({
 			return getDockerDiskUsage(input?.serverId);
 		}),
 	saveSSHPrivateKey: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiSaveSSHKey)
 		.mutation(async ({ input, ctx }) => {
 			if (IS_CLOUD) {
@@ -765,21 +770,23 @@ export const settingsRouter = createTRPCRouter({
 			});
 			return await toWebServerSettingsView(settings, ctx);
 		}),
-	cleanSSHPrivateKey: adminProcedure.mutation(async ({ ctx }) => {
-		if (IS_CLOUD) {
+	cleanSSHPrivateKey: adminProcedure
+		.use(requireSensitiveVerification)
+		.mutation(async ({ ctx }) => {
+			if (IS_CLOUD) {
+				return true;
+			}
+			await assertLocalHostAccess(undefined, ctx.session?.activeOrganizationId);
+			await updateWebServerSettings({
+				sshPrivateKey: null,
+			});
+			await audit(ctx, {
+				action: "delete",
+				resourceType: "settings",
+				resourceName: "ssh-private-key",
+			});
 			return true;
-		}
-		await assertLocalHostAccess(undefined, ctx.session?.activeOrganizationId);
-		await updateWebServerSettings({
-			sshPrivateKey: null,
-		});
-		await audit(ctx, {
-			action: "delete",
-			resourceType: "settings",
-			resourceName: "ssh-private-key",
-		});
-		return true;
-	}),
+		}),
 	updateDockerCleanup: adminProcedure
 		.input(apiUpdateDockerCleanup)
 		.mutation(async ({ input, ctx }) => {
@@ -1006,6 +1013,7 @@ export const settingsRouter = createTRPCRouter({
 		}),
 
 	updateEnforceSSO: enterpriseProcedure
+		.use(requireSensitiveVerification)
 		.input(z.object({ enforceSSO: z.boolean() }))
 		.mutation(async ({ input, ctx }) => {
 			if (IS_CLOUD) {

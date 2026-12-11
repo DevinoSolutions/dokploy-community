@@ -62,6 +62,9 @@ vi.mock("@dokploy/server/services/permission", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@dokploy/server/services/permission")
 	>()),
+	// Upstream custom-role domain restriction (#6090): no restriction here.
+	getDomainRestriction: vi.fn(async () => null),
+	assertNoTraefikLabels: vi.fn(async () => undefined),
 	checkProjectAccess: vi.fn(async () => undefined),
 	checkServicePermissionAndAccess: vi.fn(async () => undefined),
 	findMemberByUserId: vi.fn(async () => ({ accessedProjects: [] })),

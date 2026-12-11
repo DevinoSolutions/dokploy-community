@@ -60,11 +60,15 @@ import { canEditDeployGitSource } from "@dokploy/server/services/git-provider";
 import {
 	addNewService,
 	assertEnvironmentInOrganization,
+	assertNoTraefikLabels,
 	checkEnvironmentAccess,
 	checkServiceAccess,
 	checkServicePermissionAndAccess,
 	findMemberByUserId,
+	getDomainRestriction,
 	hasPermission,
+	isDomainAllowed,
+	previewViolation,
 } from "@dokploy/server/services/permission";
 import {
 	deletedServiceResult,
@@ -86,6 +90,7 @@ import { zfd } from "zod-form-data";
 import {
 	createTRPCRouter,
 	protectedProcedure,
+	requireSensitiveVerification,
 	withPermission,
 } from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
@@ -303,13 +308,19 @@ export const applicationRouter = createTRPCRouter({
 				project.projectId,
 			);
 
-			const domain = await createDomain({
-				host: generated.domain,
-				port: 80,
+			const host = generated.domain;
+			const domain = isDomainAllowed(await getDomainRestriction(ctx), {
+				host,
 				https: false,
-				applicationId: newApplication.applicationId,
-				domainType: "application",
-			});
+			})
+				? await createDomain({
+						host,
+						port: 80,
+						https: false,
+						applicationId: newApplication.applicationId,
+						domainType: "application",
+					})
+				: null;
 
 			await audit(ctx, {
 				action: "create",
@@ -349,7 +360,7 @@ export const applicationRouter = createTRPCRouter({
 
 			return {
 				applicationId: newApplication.applicationId,
-				domainUrl: `http://${domain.host}`,
+				domainUrl: domain ? `http://${domain.host}` : null,
 			};
 		}),
 
@@ -486,6 +497,7 @@ export const applicationRouter = createTRPCRouter({
 		}),
 
 	delete: protectedProcedure
+		.use(requireSensitiveVerification)
 		.input(apiFindOneApplication)
 		.mutation(async ({ input, ctx }) => {
 			await checkServiceAccess(ctx, input.applicationId, "delete");
@@ -1142,6 +1154,30 @@ export const applicationRouter = createTRPCRouter({
 				service: ["create"],
 			});
 			await assertServiceCredentialAccess(ctx.session, input);
+			await assertNoTraefikLabels(ctx, input.labelsSwarm, () =>
+				findApplicationById(input.applicationId),
+			);
+
+			if (
+				input.isPreviewDeploymentsActive !== undefined ||
+				input.previewWildcard !== undefined ||
+				input.previewHttps !== undefined ||
+				input.previewPath !== undefined
+			) {
+				const restriction = await getDomainRestriction(ctx);
+				if (restriction) {
+					const current = await findApplicationById(input.applicationId);
+					const message = previewViolation(restriction, {
+						active:
+							input.isPreviewDeploymentsActive ??
+							current.isPreviewDeploymentsActive,
+						wildcard: input.previewWildcard ?? current.previewWildcard,
+						https: input.previewHttps ?? current.previewHttps,
+						path: input.previewPath ?? current.previewPath,
+					});
+					if (message) throw new TRPCError({ code: "FORBIDDEN", message });
+				}
+			}
 
 			if (
 				input.previewWildcard !== undefined ||
@@ -1944,17 +1980,20 @@ export const applicationRouter = createTRPCRouter({
 				);
 			}
 
-			const { accessedServices } = await findMemberByUserId(
+			const member = await findMemberByUserId(
 				ctx.user.id,
 				ctx.session.activeOrganizationId,
 			);
-			if (accessedServices.length === 0) return { items: [], total: 0 };
-			baseConditions.push(
-				sql`${applications.applicationId} IN (${sql.join(
-					accessedServices.map((id) => sql`${id}`),
-					sql`, `,
-				)})`,
-			);
+			if (member.role !== "owner" && member.role !== "admin") {
+				if (member.accessedServices.length === 0)
+					return { items: [], total: 0 };
+				baseConditions.push(
+					sql`${applications.applicationId} IN (${sql.join(
+						member.accessedServices.map((id) => sql`${id}`),
+						sql`, `,
+					)})`,
+				);
+			}
 
 			const where = and(...baseConditions);
 

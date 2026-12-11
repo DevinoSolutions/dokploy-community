@@ -43,6 +43,7 @@ import {
 	DATABASE_PASSWORD_REGEX,
 	encryptedText,
 	generateAppName,
+	optionalShmSizeSchema,
 } from "./utils";
 
 export const mysql = pgTable("mysql", {
@@ -68,6 +69,7 @@ export const mysql = pgTable("mysql", {
 	memoryLimit: text("memoryLimit"),
 	cpuReservation: text("cpuReservation"),
 	cpuLimit: text("cpuLimit"),
+	shmSize: text("shmSize"),
 	externalPort: integer("externalPort"),
 	applicationStatus: applicationStatus("applicationStatus")
 		.notNull()
@@ -142,6 +144,7 @@ const createSchema = createInsertSchema(mysql, {
 	memoryLimit: z.string().optional(),
 	cpuReservation: z.string().optional(),
 	cpuLimit: z.string().optional(),
+	shmSize: optionalShmSizeSchema,
 	applicationStatus: z.enum(["idle", "running", "done", "error"]),
 	externalPort: z.number(),
 	description: z.string().optional(),

@@ -28,6 +28,7 @@ import {
 	adminProcedure,
 	createTRPCRouter,
 	protectedProcedure,
+	requireSensitiveVerification,
 } from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
 import {
@@ -103,6 +104,7 @@ export const uptimelyRouter = createTRPCRouter({
 	}),
 
 	create: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiCreateUptimely)
 		.mutation(async ({ input, ctx }) => {
 			assertSelfHosted();
@@ -120,6 +122,7 @@ export const uptimelyRouter = createTRPCRouter({
 		}),
 
 	update: adminProcedure
+		.use(requireSensitiveVerification)
 		.input(apiUpdateUptimely)
 		.mutation(async ({ input, ctx }) => {
 			assertSelfHosted();
@@ -136,19 +139,21 @@ export const uptimelyRouter = createTRPCRouter({
 			return presentIntegration(updated);
 		}),
 
-	remove: adminProcedure.mutation(async ({ ctx }) => {
-		assertSelfHosted();
-		const removed = await removeUptimely(ctx.session.activeOrganizationId);
-		if (removed) {
-			await audit(ctx, {
-				action: "delete",
-				resourceType: "uptimely",
-				resourceId: removed.uptimelyId,
-				resourceName: removed.name,
-			});
-		}
-		return true;
-	}),
+	remove: adminProcedure
+		.use(requireSensitiveVerification)
+		.mutation(async ({ ctx }) => {
+			assertSelfHosted();
+			const removed = await removeUptimely(ctx.session.activeOrganizationId);
+			if (removed) {
+				await audit(ctx, {
+					action: "delete",
+					resourceType: "uptimely",
+					resourceId: removed.uptimelyId,
+					resourceName: removed.name,
+				});
+			}
+			return true;
+		}),
 
 	testConnection: adminProcedure
 		.input(apiTestUptimelyConnection)

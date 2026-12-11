@@ -4,9 +4,10 @@ import {
 	member,
 	organization,
 	user,
+	webServerSettings,
 } from "@dokploy/server/db/schema";
 import { TRPCError } from "@trpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { IS_CLOUD } from "../constants";
 import { sendDockerCleanupNotifications } from "../utils/notifications/docker-cleanup";
 import { scrubDeploymentCancelAuditActorEmail } from "./deployment-cancel-audit";
@@ -83,6 +84,88 @@ export const findRootOrganization = async () => {
 			asc(organization.id),
 		],
 	});
+};
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type InstanceOwnerLock = {
+	tx: Transaction;
+	settingsId: string;
+	instanceOwnerId: string | null;
+	pendingOwnerId: string | null;
+	pendingOwnerExpiresAt: Date | null;
+};
+
+// Upstream's instance owner (#5855) when none is stored yet. The fork already
+// has a notion of who owns the instance, the owner of the root organization
+// (see findOwner), so this answers the same user; it falls back to upstream's
+// rule (the oldest owner account) only when there is no root organization owner.
+const findFirstOwnerId = async (
+	executor: Pick<typeof db, "select"> = db,
+): Promise<string | null> => {
+	const root = await findRootOrganization();
+	if (root) {
+		const [rootOwner] = await executor
+			.select({ userId: member.userId })
+			.from(member)
+			.where(and(eq(member.role, "owner"), eq(member.organizationId, root.id)))
+			.orderBy(asc(member.createdAt), asc(member.id))
+			.limit(1);
+		if (rootOwner) {
+			return rootOwner.userId;
+		}
+	}
+	const [firstOwner] = await executor
+		.select({ userId: member.userId })
+		.from(member)
+		.innerJoin(user, eq(member.userId, user.id))
+		.where(eq(member.role, "owner"))
+		.orderBy(asc(user.createdAt2))
+		.limit(1);
+	return firstOwner?.userId ?? null;
+};
+
+export const getInstanceOwnerId = async () => {
+	const settings = await getWebServerSettings();
+	return settings?.instanceOwnerId ?? findFirstOwnerId();
+};
+
+// Transfers lock exclusively and writes that depend on the owner lock shared.
+export const withInstanceOwnerLock = async <T>(
+	strength: "update" | "share",
+	fn: (lock: InstanceOwnerLock) => Promise<T>,
+) => {
+	const settings = await getWebServerSettings();
+	if (!settings) {
+		throw new TRPCError({
+			code: "INTERNAL_SERVER_ERROR",
+			message: "Web server settings not found",
+		});
+	}
+
+	return db.transaction(async (tx) => {
+		const [locked] = await tx
+			.select({
+				instanceOwnerId: webServerSettings.instanceOwnerId,
+				pendingOwnerId: webServerSettings.pendingOwnerId,
+				pendingOwnerExpiresAt: webServerSettings.pendingOwnerExpiresAt,
+			})
+			.from(webServerSettings)
+			.where(eq(webServerSettings.id, settings.id))
+			.for(strength);
+
+		return fn({
+			tx,
+			settingsId: settings.id,
+			instanceOwnerId: locked?.instanceOwnerId ?? (await findFirstOwnerId(tx)),
+			pendingOwnerId: locked?.pendingOwnerId ?? null,
+			pendingOwnerExpiresAt: locked?.pendingOwnerExpiresAt ?? null,
+		});
+	});
+};
+
+export const isInstanceOwner = async (userId: string) => {
+	return (await getInstanceOwnerId()) === userId;
 };
 
 // Once at server start: which organization the host-level guards will accept.
@@ -168,6 +251,24 @@ export const sendWebServerDockerCleanupNotifications = async () => {
 // oldest owner when there is none. Several organizations each have an owner,
 // so an unordered lookup could answer with any of them.
 export const findOwner = async () => {
+	// A stored instance owner (upstream #5855, set at first signup, by the
+	// migration backfill or by an ownership transfer) wins.
+	const settings = await getWebServerSettings().catch(() => null);
+	if (settings?.instanceOwnerId) {
+		const instanceOwner = await db.query.member.findFirst({
+			where: and(
+				eq(member.role, "owner"),
+				eq(member.userId, settings.instanceOwnerId),
+			),
+			orderBy: (member, { asc }) => [asc(member.createdAt), asc(member.id)],
+			with: {
+				user: true,
+			},
+		});
+		if (instanceOwner) {
+			return instanceOwner;
+		}
+	}
 	const root = await findRootOrganization();
 	const rootOwner = root
 		? await db.query.member.findFirst({

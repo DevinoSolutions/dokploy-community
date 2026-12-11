@@ -56,7 +56,11 @@ import { checkServicePermissionAndAccess } from "@dokploy/server/services/permis
 import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { createTRPCRouter, withPermission } from "@/server/api/trpc";
+import {
+	createTRPCRouter,
+	requireSensitiveVerification,
+	withPermission,
+} from "@/server/api/trpc";
 import { audit } from "@/server/api/utils/audit";
 import {
 	apiGhaCheckNow,
@@ -439,6 +443,7 @@ export const ghaConnectionRouter = createTRPCRouter({
 		}),
 
 	connect: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",
@@ -547,6 +552,7 @@ export const ghaConnectionRouter = createTRPCRouter({
 		}),
 
 	disconnect: withPermission("gitProviders", "create")
+		.use(requireSensitiveVerification)
 		.meta({
 			openapi: {
 				method: "POST",

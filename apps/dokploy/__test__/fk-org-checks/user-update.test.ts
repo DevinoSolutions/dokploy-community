@@ -1,6 +1,9 @@
 import * as bcrypt from "bcrypt";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Upstream v0.31.5 requires a strong new password (#6049).
+const NEW_PASSWORD = "New-passw0rd!";
+
 // `user.update` writes the caller's own row. It used to spread a partial of the
 // whole user table onto it, so a user could set columns such as id,
 // emailVerified or the licence and billing fields. It now takes the profile
@@ -74,7 +77,7 @@ describe("apiUpdateUser", () => {
 			firstName: "Me",
 			lastName: "Myself",
 			allowImpersonation: true,
-			password: "new-password",
+			password: NEW_PASSWORD,
 			currentPassword: "old-password",
 		});
 
@@ -175,7 +178,7 @@ describe("user.update", { timeout: 60_000 }, () => {
 		const caller = await callerOf();
 
 		await caller.update({
-			password: "new-password",
+			password: NEW_PASSWORD,
 			currentPassword: "old-password",
 			firstName: "Me",
 		});
@@ -184,7 +187,7 @@ describe("user.update", { timeout: 60_000 }, () => {
 		const { password } = mocks.accountSet.mock.calls[0]?.[0] as {
 			password: string;
 		};
-		expect(bcrypt.compareSync("new-password", password)).toBe(true);
+		expect(bcrypt.compareSync(NEW_PASSWORD, password)).toBe(true);
 		const [, written] = mocks.updateUser.mock.calls[0] as [
 			string,
 			Record<string, unknown>,
@@ -201,7 +204,7 @@ describe("user.update", { timeout: 60_000 }, () => {
 
 		await expect(
 			caller.update({
-				password: "new-password",
+				password: NEW_PASSWORD,
 				currentPassword: "not-the-password",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -217,7 +220,7 @@ describe("user.update", { timeout: 60_000 }, () => {
 
 		await expect(
 			caller.update({
-				password: "new-password",
+				password: NEW_PASSWORD,
 				currentPassword: "old-password",
 			}),
 		).resolves.not.toThrow();
@@ -235,7 +238,7 @@ describe("user.update", { timeout: 60_000 }, () => {
 		const caller = await callerOf();
 
 		await caller.update({
-			password: "new-password",
+			password: NEW_PASSWORD,
 			currentPassword: "old-password",
 			allowImpersonation: false,
 		});
