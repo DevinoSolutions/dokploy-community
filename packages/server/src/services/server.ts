@@ -6,14 +6,26 @@ import {
 	organization,
 	server,
 } from "@dokploy/server/db/schema";
-import { isNotCloudServer } from "@dokploy/server/services/cloud-server";
+import { cloudServer } from "@dokploy/server/db/schema/cloud-server";
 import { hasValidLicense } from "@dokploy/server/services/proprietary/license-key";
 import { getWebServerSettings } from "@dokploy/server/services/web-server-settings";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
 import type { z } from "zod";
 
 export type Server = typeof server.$inferSelect;
+
+// Cloud servers are billed on their own subscription, so they never count
+// against the plan's server quota. Defined here rather than in cloud-server.ts,
+// which imports this module: the import cycle broke module mocks in tests.
+export const isNotCloudServer = () =>
+	notInArray(
+		server.serverId,
+		db
+			.select({ serverId: cloudServer.serverId })
+			.from(cloudServer)
+			.where(isNotNull(cloudServer.serverId)),
+	);
 
 export const createServer = async (
 	input: z.infer<typeof apiCreateServer>,

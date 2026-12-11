@@ -123,16 +123,6 @@ export const deleteCloudServer = async (cloudServerId: string) => {
 		.where(eq(cloudServer.cloudServerId, cloudServerId));
 };
 
-// Cloud servers are billed on their own subscription, so they never count against the plan's server quota.
-export const isNotCloudServer = () =>
-	notInArray(
-		server.serverId,
-		db
-			.select({ serverId: cloudServer.serverId })
-			.from(cloudServer)
-			.where(isNotNull(cloudServer.serverId)),
-	);
-
 export const hasActiveCloudServers = async (organizationId: string) => {
 	const record = await db.query.cloudServer.findFirst({
 		where: and(
