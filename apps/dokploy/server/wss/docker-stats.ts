@@ -28,6 +28,7 @@ import {
 	isOtherServiceAppName,
 } from "./container-ownership";
 import { onGuardedConnection, toCloseReason } from "./guard";
+import { hasPlanOverWss } from "./plan";
 import { isValidMonitoringAppName } from "./utils";
 
 // serverIds are nanoid-generated (alphanumeric + `_` and `-`). Reject anything
@@ -122,6 +123,10 @@ export const setupDockerStatsMonitoringSocketServer = (
 		const serverIdParam = url.searchParams.get("serverId");
 		const serviceId = url.searchParams.get("serviceId");
 		const { user, session } = await validateRequest(req);
+		if (!(await hasPlanOverWss(user, session))) {
+			ws.close(4003, "Subscribe to a plan to use Dokploy");
+			return;
+		}
 
 		if (!appName) {
 			ws.close(4000, "appName no provided");

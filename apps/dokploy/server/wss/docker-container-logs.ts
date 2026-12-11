@@ -7,6 +7,7 @@ import { Client, type ClientChannel } from "ssh2";
 import { WebSocketServer } from "ws";
 import { canAccessDockerOverWss } from "./authorize";
 import { onGuardedConnection } from "./guard";
+import { hasPlanOverWss } from "./plan";
 import { resolveDockerTarget } from "./resolve-container";
 import {
 	auditWssConnection,
@@ -88,6 +89,10 @@ export const setupDockerContainerLogsWebSocketServer = (
 		const { user, session } = await validateRequest(req);
 		if (isClosed) return;
 		auditWssConnection(ws, req, { user, session });
+		if (!(await hasPlanOverWss(user, session))) {
+			ws.close(4003, "Subscribe to a plan to use Dokploy");
+			return;
+		}
 
 		if (!containerId) {
 			ws.close(4000, "containerId no provided");
@@ -294,14 +299,14 @@ export const setupDockerContainerLogsWebSocketServer = (
 						}
 						localAttach.write(`${command.toString()}\n`);
 					} catch (error) {
-						// @ts-ignore
+						// @ts-expect-error
 						const errorMessage = error?.message as unknown as string;
 						send(errorMessage);
 					}
 				});
 			}
 		} catch (error) {
-			// @ts-ignore
+			// @ts-expect-error
 			const errorMessage = error?.message as unknown as string;
 
 			send(errorMessage);

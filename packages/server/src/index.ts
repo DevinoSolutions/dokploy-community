@@ -19,6 +19,7 @@ export * from "./services/build-origin";
 // Fork module. See services/build-policy/README.md.
 export * from "./services/build-policy";
 export * from "./services/certificate";
+export * from "./services/cloud-server";
 export * from "./services/cloudflare";
 export * from "./services/cloudflare-access";
 export * from "./services/cloudflare-provisioning";

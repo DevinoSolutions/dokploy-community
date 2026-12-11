@@ -12,6 +12,7 @@ import { WebSocketServer } from "ws";
 import { getDockerHost } from "../utils/docker";
 import { canAccessTerminalOverWss } from "./authorize";
 import { onGuardedConnection } from "./guard";
+import { hasPlanOverWss } from "./plan";
 import {
 	auditWssConnection,
 	parseResizeMessage,
@@ -101,6 +102,10 @@ export const setupTerminalWebSocketServer = (
 		);
 		const { user, session } = await validateRequest(req);
 		auditWssConnection(ws, req, { user, session });
+		if (!(await hasPlanOverWss(user, session))) {
+			ws.close(4003, "Subscribe to a plan to use Dokploy");
+			return;
+		}
 		if (!user || !session || !serverId) {
 			ws.close();
 			return;

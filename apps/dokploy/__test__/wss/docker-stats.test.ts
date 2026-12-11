@@ -9,6 +9,7 @@ const mockRecordAdvancedStats = vi.hoisted(() => vi.fn());
 const mockListContainers = vi.hoisted(() => vi.fn());
 const mockIsRootOrganization = vi.hoisted(() => vi.fn());
 vi.mock("@dokploy/server", () => ({
+	isAuditStreamEnabled: () => false,
 	IS_CLOUD: false,
 	isRootOrganization: mockIsRootOrganization,
 	LOCAL_SERVER_ID: "local",

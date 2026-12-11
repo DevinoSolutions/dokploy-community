@@ -60,6 +60,7 @@ const baseApp: ApplicationNested = {
 	appName: "",
 	autoDeploy: true,
 	endpointSpecSwarm: null,
+	logDriverSwarm: null,
 	serverId: "",
 	registryUrl: "",
 	branch: null,

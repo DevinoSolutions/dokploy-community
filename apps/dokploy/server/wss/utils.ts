@@ -7,6 +7,7 @@ import {
 	emitAuditEvent,
 	execAsync,
 	IS_CLOUD,
+	isAuditStreamEnabled,
 	paths,
 	redactAuditValue,
 	requestAuditFields,
@@ -247,7 +248,7 @@ export const auditWssConnection = (
 		session?: Parameters<typeof requestAuditFields>[1];
 	},
 ) => {
-	if (!IS_CLOUD) return;
+	if (!isAuditStreamEnabled()) return;
 	const url = new URL(req.url || "", "http://localhost");
 	const fields = {
 		source: "wss" as const,

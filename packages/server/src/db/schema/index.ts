@@ -7,6 +7,7 @@ export * from "./backups";
 export * from "./bitbucket";
 export * from "./build-policy";
 export * from "./certificate";
+export * from "./cloud-server";
 export * from "./cloudflare";
 export * from "./cloudflare-access";
 export * from "./compose";

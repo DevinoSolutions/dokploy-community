@@ -33,6 +33,7 @@ import {
 	findProjectById,
 	findRedisById,
 	findUserById,
+	hasActiveCloudServers,
 	IS_CLOUD,
 	resolveGeneratedDomainBase,
 	updateProjectById,
@@ -94,7 +95,7 @@ import {
 	projects,
 	redis,
 } from "@/server/db/schema";
-import { getBillingStatus } from "@/server/utils/billing";
+import { getBillingStatus, hasPlanAccess } from "@/server/utils/billing";
 
 export const projectRouter = createTRPCRouter({
 	create: protectedProcedure
@@ -105,7 +106,11 @@ export const projectRouter = createTRPCRouter({
 
 				const admin = await findUserById(ctx.user.ownerId);
 
-				if (admin.serversQuantity === 0 && IS_CLOUD) {
+				if (
+					IS_CLOUD &&
+					admin.serversQuantity === 0 &&
+					!(await hasActiveCloudServers(ctx.session.activeOrganizationId))
+				) {
 					throw new TRPCError({
 						code: "NOT_FOUND",
 						message: "No servers available, Please subscribe to a plan",
@@ -916,6 +921,12 @@ export const projectRouter = createTRPCRouter({
 				(isFreshAccount || isMidOnboarding),
 			onboardingStep: currentUser.onboardingStep,
 			projectCount,
+			requiresPlan: !(await hasPlanAccess(
+				ctx.user.ownerId,
+				ctx.session.activeOrganizationId,
+			)),
+			canManageBilling: isOwner || ctx.user.role === "admin",
+			isOwner,
 			...billingStatus,
 		};
 	}),
