@@ -1,7 +1,8 @@
 import { db } from "@dokploy/server/db";
 import {
 	loginOrganizationRegistries,
-	ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS,
+	ORGANIZATION_REGISTRY_LOGIN_BACKSTOP_MS,
+	ORGANIZATION_REGISTRY_LOGIN_WAIT_MS,
 	registryLoginHostKey,
 } from "@dokploy/server/services/registry";
 import { ExecError } from "@dokploy/server/utils/process/ExecError";
@@ -81,7 +82,7 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 
 		expect(localExec).toHaveBeenCalledWith(
 			"docker login 'registry.gitlab.com' -u 'GitLab-user' --password-stdin",
-			{ stdin: "glpat-secret" },
+			{ stdin: "glpat-secret", timeout: 60_000 },
 		);
 	});
 
@@ -92,7 +93,7 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 
 		expect(remoteExec).toHaveBeenCalledWith(
 			"server-1",
-			"docker login 'registry.gitlab.com' -u 'GitLab-user' --password-stdin",
+			"timeout -k 5 60 sh -c 'docker login '\\''registry.gitlab.com'\\'' -u '\\''GitLab-user'\\'' --password-stdin'",
 			undefined,
 			{ stdin: "glpat-secret", cancelable: undefined },
 		);
@@ -114,8 +115,8 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 		await loginOrganizationRegistries("org-1", null, logPath);
 
 		expect(loginCalls().map((call) => call[1])).toEqual([
-			{ stdin: "old" },
-			{ stdin: "new" },
+			{ stdin: "old", timeout: 60_000 },
+			{ stdin: "new", timeout: 60_000 },
 		]);
 	});
 
@@ -157,7 +158,7 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 
 		expect(localExec).toHaveBeenCalledWith(
 			"docker login '' -u 'Docker Hub-user' --password-stdin",
-			{ stdin: "hub" },
+			{ stdin: "hub", timeout: 60_000 },
 		);
 	});
 
@@ -182,7 +183,7 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 		});
 		expect(localExec).toHaveBeenCalledWith(
 			"docker login --username AWS --password-stdin '123.dkr.ecr.us-east-1.amazonaws.com'",
-			{ stdin: "ecr-token" },
+			{ stdin: "ecr-token", timeout: 60_000 },
 		);
 	});
 
@@ -252,7 +253,9 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 			});
 
 			const done = loginOrganizationRegistries("org-1", null, logPath);
-			await vi.advanceTimersByTimeAsync(ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS);
+			await vi.advanceTimersByTimeAsync(
+				ORGANIZATION_REGISTRY_LOGIN_BACKSTOP_MS,
+			);
 			await expect(done).resolves.toBeUndefined();
 
 			const warning = localExec.mock.calls
@@ -262,6 +265,116 @@ describe("loginOrganizationRegistries (upstream #6134, fork login)", () => {
 				"Could not log in to registry GitLab: no answer after 60 s",
 			);
 			expect(loginCalls()).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("ends a login that does not finish instead of leaving it running", async () => {
+		findMany.mockResolvedValue([gitlab] as never);
+
+		await loginOrganizationRegistries("org-1", null, logPath);
+		await loginOrganizationRegistries("org-1", "server-1", logPath);
+
+		// Local: execAsync kills the command after the timeout.
+		expect(localExec).toHaveBeenCalledWith(
+			expect.stringMatching(/^docker login /),
+			expect.objectContaining({ timeout: 60_000 }),
+		);
+		// Remote: the command runs under coreutils timeout on the server.
+		const remoteLogin = remoteExec.mock.calls.find(([, command]) =>
+			command.includes("docker login"),
+		);
+		expect(remoteLogin?.[1]).toMatch(/^timeout -k 5 60 sh -c /);
+		expect(remoteLogin?.[1]).not.toContain("glpat-secret");
+	});
+
+	it("runs the logins of two deploys on one host one after another", async () => {
+		findMany.mockResolvedValue([gitlab] as never);
+		const order: string[] = [];
+		let finishFirst = () => {};
+		localExec.mockImplementation(async (command: string) => {
+			if (!command.startsWith("docker login"))
+				return { stdout: "", stderr: "" };
+			const n = order.filter((e) => e.startsWith("start")).length + 1;
+			order.push(`start ${n}`);
+			if (n === 1) {
+				await new Promise<void>((resolve) => {
+					finishFirst = resolve;
+				});
+			}
+			order.push(`end ${n}`);
+			return { stdout: "", stderr: "" };
+		});
+
+		const first = loginOrganizationRegistries("org-1", null, logPath);
+		const second = loginOrganizationRegistries("org-1", null, logPath);
+		await vi.waitFor(() => expect(order).toEqual(["start 1"]));
+		// The second login waits while the first one runs.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(order).toEqual(["start 1"]);
+		finishFirst();
+		await Promise.all([first, second]);
+		expect(order).toEqual(["start 1", "end 1", "start 2", "end 2"]);
+	});
+
+	it("does not lock logins on different hosts against each other", async () => {
+		findMany.mockResolvedValue([gitlab] as never);
+		localExec.mockImplementation(async (command: string) =>
+			command.startsWith("docker login")
+				? new Promise(() => {})
+				: { stdout: "", stderr: "" },
+		);
+
+		vi.useFakeTimers();
+		try {
+			const local = loginOrganizationRegistries("org-1", null, logPath);
+			await loginOrganizationRegistries("org-1", "server-1", logPath);
+			expect(
+				remoteExec.mock.calls.some(([, command]) =>
+					command.includes("docker login"),
+				),
+			).toBe(true);
+			await vi.advanceTimersByTimeAsync(
+				ORGANIZATION_REGISTRY_LOGIN_BACKSTOP_MS,
+			);
+			await local;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("skips with a log line when another login on the host holds it too long", async () => {
+		vi.useFakeTimers();
+		try {
+			findMany.mockResolvedValue([gitlab] as never);
+			localExec.mockImplementation(async (command: string) =>
+				command.startsWith("docker login")
+					? new Promise(() => {})
+					: { stdout: "", stderr: "" },
+			);
+
+			const first = loginOrganizationRegistries("org-1", null, logPath);
+			const second = loginOrganizationRegistries("org-1", null, logPath);
+			await vi.advanceTimersByTimeAsync(ORGANIZATION_REGISTRY_LOGIN_WAIT_MS);
+			await expect(second).resolves.toBeUndefined();
+
+			expect(loginCalls()).toHaveLength(1);
+			const notes = localExec.mock.calls
+				.map(([command]) => command)
+				.filter((command) => command.startsWith("echo"));
+			expect(
+				notes.some((note) =>
+					note.includes(
+						"another registry login on this host did not finish within 60 s",
+					),
+				),
+			).toBe(true);
+
+			await vi.advanceTimersByTimeAsync(
+				ORGANIZATION_REGISTRY_LOGIN_BACKSTOP_MS,
+			);
+			await expect(first).resolves.toBeUndefined();
 		} finally {
 			vi.useRealTimers();
 		}

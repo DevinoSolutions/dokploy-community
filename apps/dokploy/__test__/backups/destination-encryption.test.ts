@@ -148,6 +148,43 @@ describe("destination.update", () => {
 		expect(mocks.updateDestinationById).toHaveBeenCalled();
 	});
 
+	it("keeps the stored key and salt when the form sends them blank", async () => {
+		// destination.one blanks a password it could not decrypt; saving the
+		// form must keep the stored values, not refuse or overwrite them.
+		mocks.findDestinationById.mockResolvedValue(
+			stored({
+				encryptionEnabled: true,
+				encryptionKey: "enc:v1:AAAA",
+				encryptionPassword2: "enc:v1:BBBB",
+			}),
+		);
+		await update({
+			encryptionEnabled: true,
+			encryptionKey: "",
+			encryptionPassword2: "  ",
+		});
+		const [, data] = mocks.updateDestinationById.mock.calls[0] ?? [];
+		expect(data.encryptionKey).toBeUndefined();
+		expect(data.encryptionPassword2).toBeUndefined();
+	});
+
+	it("still refuses a different second password once a key is stored", async () => {
+		mocks.findDestinationById.mockResolvedValue(
+			stored({
+				encryptionEnabled: true,
+				encryptionKey: KEY,
+				encryptionPassword2: "stored-salt",
+			}),
+		);
+		await expect(
+			update({ encryptionPassword2: "another-salt" }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: "The second encryption password cannot be changed",
+		});
+		expect(mocks.updateDestinationById).not.toHaveBeenCalled();
+	});
+
 	it("keeps the key when encryption is turned off", async () => {
 		mocks.findDestinationById.mockResolvedValue(
 			stored({ encryptionEnabled: true, encryptionKey: KEY }),

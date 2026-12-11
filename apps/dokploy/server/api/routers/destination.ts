@@ -215,9 +215,14 @@ export const destinationRouter = createTRPCRouter({
 				// encrypted could no longer be restored. The fork's second
 				// password (salt) is part of the same crypt config and follows the
 				// key: fixed once a key is stored.
+				// A blank value means "keep the stored one": withReadableKey sends
+				// the form a blank for a password it could not decrypt, and the
+				// stored value is never written over below.
+				const isBlank = (value: string | null | undefined) =>
+					value === undefined || value === null || value.trim() === "";
 				if (
 					destination.encryptionKey &&
-					input.encryptionKey !== undefined &&
+					!isBlank(input.encryptionKey) &&
 					input.encryptionKey !== destination.encryptionKey
 				) {
 					throw new TRPCError({
@@ -227,7 +232,7 @@ export const destinationRouter = createTRPCRouter({
 				}
 				if (
 					destination.encryptionKey &&
-					input.encryptionPassword2 !== undefined &&
+					!isBlank(input.encryptionPassword2) &&
 					input.encryptionPassword2 !== (destination.encryptionPassword2 ?? "")
 				) {
 					throw new TRPCError({

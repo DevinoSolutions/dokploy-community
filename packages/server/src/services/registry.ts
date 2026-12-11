@@ -50,30 +50,78 @@ export const registryLoginHostKey = (
 
 /**
  * How long one registry login of a compose deploy may take. A registry that
- * does not answer must not hold the deploy: past this the deploy goes on (and
- * logs why), as it does after a failed login.
+ * does not answer must not hold the deploy: the login is ended (killed on this
+ * host, `timeout` on a remote one) and the deploy goes on, logging why, as it
+ * does after a failed login.
  */
 export const ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS = 60_000;
+/** Backstop over the killed login, for an SSH channel that never closes. */
+const LOGIN_BACKSTOP_GRACE_MS = 10_000;
+export const ORGANIZATION_REGISTRY_LOGIN_BACKSTOP_MS =
+	ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS + LOGIN_BACKSTOP_GRACE_MS;
+/**
+ * How long a login waits for another login on the same host to finish before
+ * it is skipped. Wait plus login stay bounded, so a queue cannot hold a deploy.
+ */
+export const ORGANIZATION_REGISTRY_LOGIN_WAIT_MS = 60_000;
 
-const withLoginTimeout = async (login: () => Promise<void>) => {
+const withDeadline = async <T>(
+	work: Promise<T>,
+	ms: number,
+	onTimeout: () => Error,
+): Promise<T> => {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
-		await Promise.race([
-			login(),
+		return await Promise.race([
+			work,
 			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() =>
-						reject(
-							new Error(
-								`no answer after ${ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS / 1000} s`,
-							),
-						),
-					ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS,
-				);
+				timer = setTimeout(() => reject(onTimeout()), ms);
 			}),
 		]);
 	} finally {
 		clearTimeout(timer);
+	}
+};
+
+const loginTimeoutError = () =>
+	new Error(
+		`no answer after ${ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS / 1000} s`,
+	);
+
+/**
+ * Logins of different deploys on one host write the same default docker
+ * config; run them one after another. Each host keeps a promise chain: a login
+ * waits for the one before it (bounded), runs, then lets the next one go. A
+ * login that gives up waiting still holds its place until the one before it
+ * ends, so the order is kept.
+ */
+const hostLoginChains = new Map<string, Promise<void>>();
+
+const withHostLoginLock = async (
+	hostKey: string,
+	login: () => Promise<void>,
+): Promise<"done" | "busy"> => {
+	const previous = hostLoginChains.get(hostKey) ?? Promise.resolve();
+	let release = () => {};
+	const mine = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const chain = previous.then(() => mine);
+	hostLoginChains.set(hostKey, chain);
+	try {
+		const acquired = await withDeadline(
+			previous.then(() => true),
+			ORGANIZATION_REGISTRY_LOGIN_WAIT_MS,
+			() => new Error("busy"),
+		).catch(() => false);
+		if (!acquired) return "busy";
+		await login();
+		return "done";
+	} finally {
+		release();
+		if (hostLoginChains.get(hostKey) === chain) {
+			hostLoginChains.delete(hostKey);
+		}
 	}
 };
 
@@ -136,27 +184,39 @@ export const loginOrganizationRegistries = async (
 			continue;
 		}
 		try {
-			await withLoginTimeout(async () => {
-				let ecrAuthPassword: string | undefined;
-				if (entry.registryType === "awsEcr") {
-					const token = await getECRAuthToken({
-						awsAccessKeyId: entry.awsAccessKeyId || "",
-						awsSecretAccessKey: entry.awsSecretAccessKey || "",
-						awsRegion: entry.awsRegion || "",
-					});
-					ecrAuthPassword = token.password;
-				}
-				await runDockerLogin(
-					{
-						registryType: entry.registryType,
-						registryUrl: entry.registryUrl,
-						username: entry.username,
-						password: entry.password,
-						ecrAuthPassword,
-					},
-					serverId,
+			const outcome = await withHostLoginLock(serverId ?? "local", () =>
+				withDeadline(
+					(async () => {
+						let ecrAuthPassword: string | undefined;
+						if (entry.registryType === "awsEcr") {
+							const token = await getECRAuthToken({
+								awsAccessKeyId: entry.awsAccessKeyId || "",
+								awsSecretAccessKey: entry.awsSecretAccessKey || "",
+								awsRegion: entry.awsRegion || "",
+							});
+							ecrAuthPassword = token.password;
+						}
+						await runDockerLogin(
+							{
+								registryType: entry.registryType,
+								registryUrl: entry.registryUrl,
+								username: entry.username,
+								password: entry.password,
+								ecrAuthPassword,
+							},
+							serverId,
+							{ timeoutSeconds: ORGANIZATION_REGISTRY_LOGIN_TIMEOUT_MS / 1000 },
+						);
+					})(),
+					ORGANIZATION_REGISTRY_LOGIN_BACKSTOP_MS,
+					loginTimeoutError,
+				),
+			);
+			if (outcome === "busy") {
+				await writeLog(
+					`ℹ️ Skipped the registry login for ${entry.registryName}: another registry login on this host did not finish within ${ORGANIZATION_REGISTRY_LOGIN_WAIT_MS / 1000} s.`,
 				);
-			});
+			}
 		} catch (error) {
 			const reason = [entry.password, entry.awsSecretAccessKey].reduce<string>(
 				(text, secret) => (secret ? text.split(secret).join("***") : text),
