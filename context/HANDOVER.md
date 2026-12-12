@@ -113,7 +113,7 @@ A stash commit is a merge commit: its first parent is the base, and the diff aga
 
 ## 5. Worktrees left for you to delete (54)
 
-All are still on disk. "Dirty" lists tracked files with uncommitted changes; "Untracked" counts files git does not track (node_modules junctions excluded). None of the uncommitted changes was backed up; what they are is listed under the table.
+All are still on disk. "Dirty" lists tracked files with uncommitted changes; "Untracked" counts files git does not track (node_modules junctions excluded). The uncommitted changes are saved as patches outside the repo (section 7); what they are is listed under the table and judged in section 7. The counts in this table leave out `nul` files, so section 7 lists more worktrees (37).
 
 **Before removing any worktree:** unlink its `node_modules` junctions first (`cmd /c rmdir <worktree>\node_modules`, and the same for `apps\dokploy\node_modules` and `packages\server\node_modules` when present), then `git worktree remove <path>`. Removing a worktree with a live junction can delete the main checkout's `node_modules`.
 
@@ -186,3 +186,57 @@ What the uncommitted files are:
 - No local branch, stash, worktree or file was deleted or modified. The main checkout is still on `canary` at `22228aad2` (behind origin/canary).
 - About 525 other local branches have no commits missing from origin and need no backup.
 - Temp refs `refs/tmp/upstream-v0.31.8` to `refs/tmp/upstream-v0.31.11` (upstream tags fetched for the security review) are still in the local repo.
+
+## 7. Uncommitted changes in worktrees (37 worktrees), saved as patches
+
+Added 2026-12-12 after sections 1 to 6. Nothing in any worktree was changed or deleted. Backup folder: `C:/Users/amind/work/dokploy-community-worktree-backup-2026-12-12` (local disk only, about 0.5 MB; it is not on origin).
+
+Per worktree folder:
+- `changes.patch`: `git diff --binary HEAD` followed by one new-file diff per untracked file. Apply with `git apply changes.patch` on a checkout of the commit in `HEAD.txt`.
+- `status.txt`: `git status --porcelain` at backup time. `untracked-files.txt`: the untracked files in the patch, with sizes.
+- `odd-files/`: raw copies of files that cannot go in a patch (reserved name `nul`, or a mangled path), with `MAP.txt` giving each original path.
+- `SUMMARY.txt` at the top level has the counts for all 37.
+
+| Backup folder | Tracked changed | Untracked in patch | Odd files copied | Verdict |
+|---|---|---|---|---|
+| `main-checkout` | 0 | 3 | 4 | REAL: two design notes in `context/` plus this handover (also on the `context-docs` backup branch). The four `nul` files are junk. |
+| `agent-a08c5299150351f45` | 0 | 1 | 1 | JUNK: a PR body draft for a PR that was opened long ago (and a `nul` file where present). |
+| `agent-a3fd9b53c9f9973ea` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `agent-a67fda73fe68b5bdb` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `agent-a8c65a1d41c0232a3` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `agent-a8cf8f0d39644cfa5` | 0 | 8 | 0 | POSSIBLY REAL, old: agent-worktree tooling never committed (`CLAUDE.md`, `.claude/settings.json`, a `fix-issue` skill, `.worktreeinclude`, four `scripts/*worktree*` helpers). Look before deleting. |
+| `agent-ae1b5a065fb05bc95` | 0 | 1 | 0 | JUNK: a PR body draft for a PR that was opened long ago (and a `nul` file where present). |
+| `agent-afd6642dd15b86022` | 0 | 0 | 3 | JUNK: two test-fixture env files written to a mangled Windows path, and a `nul` file. |
+| `wt-build-origin-t12149` | 0 | 0 | 2 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-c49-pill-polish` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-deps-c6` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-gh-deploy-pull-t12166` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-gha-failed-row` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-hotfix-labels` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-land-577` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-notif-followups` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-notif-senders` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-pr10-deploy-gate` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-pr2-gha-connection` | 0 | 0 | 4 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-pr3-acceptance` | 0 | 12 | 0 | MOSTLY JUNK, one item to check: `.scratch/` holds test output dumps and a PR body draft, plus `dokploy-release-marker.patch` (9 KB), which may be unlanded work. |
+| `wt-pr4-poller` | 0 | 0 | 1 | JUNK: the MCP scopes snapshot shows as modified only because of line endings; `git diff HEAD` is empty, so the patch is empty (a `nul` file where present). |
+| `wt-pr5-gha-provider` | 0 | 0 | 2 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-release-c310` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-restart-safety` | 0 | 1 | 0 | JUNK: local-only test scaffolding (`vitest.local.config.ts`, `tsconfig.local.json`, `.local-stubs/`) used to run tests on this PC. |
+| `wt-review422` | 0 | 0 | 0 | JUNK: the MCP scopes snapshot shows as modified only because of line endings; `git diff HEAD` is empty, so the patch is empty (a `nul` file where present). |
+| `wt-sync-canary-968034f` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-sync-v0310` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-sync-v0310-base` | 0 | 0 | 0 | JUNK: the MCP scopes snapshot shows as modified only because of line endings; `git diff HEAD` is empty, so the patch is empty (a `nul` file where present). |
+| `wt-t10526-update-visibility` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-t13796-unshare` | 0 | 1 | 0 | JUNK: local-only test scaffolding (`vitest.local.config.ts`, `tsconfig.local.json`, `.local-stubs/`) used to run tests on this PC. |
+| `wt-t13981-columns` | 0 | 0 | 1 | JUNK: only `nul` files (output of a ping redirected to `nul`). |
+| `wt-t19564-redaction` | 0 | 3 | 0 | JUNK: local-only test scaffolding (`vitest.local.config.ts`, `tsconfig.local.json`, `.local-stubs/`) used to run tests on this PC. |
+| `wt-t19588-authpw` | 0 | 2 | 0 | JUNK: local-only test scaffolding (`vitest.local.config.ts`, `tsconfig.local.json`, `.local-stubs/`) used to run tests on this PC. |
+| `wt-t1992-legacy-oauth-cleanup` | 0 | 0 | 1 | JUNK: the MCP scopes snapshot shows as modified only because of line endings; `git diff HEAD` is empty, so the patch is empty (a `nul` file where present). |
+| `wt-t6771-flake` | 0 | 1 | 0 | JUNK: local-only test scaffolding (`vitest.local.config.ts`, `tsconfig.local.json`, `.local-stubs/`) used to run tests on this PC. |
+| `wt-t6771-traefik` | 0 | 2 | 0 | JUNK: local-only test scaffolding (`vitest.local.config.ts`, `tsconfig.local.json`, `.local-stubs/`) used to run tests on this PC. |
+| `wt-t8806-mounts` | 0 | 1 | 0 | JUNK (likely): `packages/server/links.txt`, a 93-line scratch list. |
+
+Folder names: `main-checkout` is this checkout, `agent-*` are the worktrees under `.claude/worktrees/`, and `wt-<name>` is `C:/wt/<name>`.
+
+Worth a look before deleting: `agent-a8cf8f0d39644cfa5` and `wt-pr3-acceptance` (`dokploy-release-marker.patch`). Everything else is junk or already on origin.
