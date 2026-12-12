@@ -109,13 +109,13 @@ A stash commit is a merge commit: its first parent is the base, and the diff aga
 ## 4. Untracked files in the main checkout
 
 - `context/builds-concurrency-2026-10-16.md`, `context/host-network-2026-10-16.md` and this file were untracked. They are committed on the backup branch `backup/local-2026-12-12/context-docs` (canary plus one commit; the working tree was not touched).
-- `nul`, `apps/dokploy/__test__/compose/nul`, `packages/server/src/lib/nul`, `context/nul`: stray files with a reserved Windows name, left by redirects to `nul`. Junk; not backed up. They need `\\\\?\\` paths to delete.
+- `nul`, `apps/dokploy/__test__/compose/nul`, `packages/server/src/lib/nul`, `context/nul`: stray files with a reserved Windows name, left by redirects to `nul`. Junk; not backed up. They need a `\\?\`-prefixed path to delete.
 
 ## 5. Worktrees left for you to delete (54)
 
 All are still on disk. "Dirty" lists tracked files with uncommitted changes; "Untracked" counts files git does not track (node_modules junctions excluded). None of the uncommitted changes was backed up; what they are is listed under the table.
 
-**Before removing any worktree:** unlink its `node_modules` junctions first (`cmd /c rmdir <worktree>\\node_modules`, and the same for `apps\\dokploy\\node_modules` and `packages\\server\\node_modules` when present), then `git worktree remove <path>`. Removing a worktree with a live junction can delete the main checkout's `node_modules`.
+**Before removing any worktree:** unlink its `node_modules` junctions first (`cmd /c rmdir <worktree>\node_modules`, and the same for `apps\dokploy\node_modules` and `packages\server\node_modules` when present), then `git worktree remove <path>`. Removing a worktree with a live junction can delete the main checkout's `node_modules`.
 
 | Worktree | Branch | Unpushed commits | Dirty | Untracked |
 |---|---|---|---|---|
