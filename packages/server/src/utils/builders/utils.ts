@@ -188,7 +188,7 @@ export const getEnvFlagArgs = (
  * Read by a generic dotenv, not by Compose, so it is not Compose-escaped like
  * `prepareEnvironmentVariablesForFile`: a value dotenv reads back as it is
  * stays unquoted, and only one it would cut (a line break, a `#`, edge spaces,
- * a leading quote) is single-quoted (or backticked), see `quoteDotenvValue`.
+ * a leading quote) is quoted in a form dotenv reads back, see `quoteDotenvValue`.
  */
 export const getAppEnvFileContent = (
 	env: string | null,
