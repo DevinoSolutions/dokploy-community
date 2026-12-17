@@ -17,9 +17,11 @@ import type { VaultRedeployStateRow } from "@dokploy/server/db/schema";
 import {
 	checkServiceVaultRedeploy,
 	noteDeployVaultFingerprint,
+	promoteVaultFingerprint,
 	type VaultRedeployCandidate,
 	type VaultRedeployDeps,
 	type VaultRedeployServiceKind,
+	type VaultRedeployServiceNow,
 	type VaultRedeployStateValues,
 	type VaultRedeployStore,
 } from "@dokploy/server/services/vault-redeploy";
@@ -97,6 +99,22 @@ const memoryStore = () => {
 		) => {
 			const key = `${kind}:${serviceId}`;
 			rows.set(key, { ...(rows.get(key) ?? {}), ...values });
+		},
+		promote: async (deploymentId, at) => {
+			for (const [key, row] of rows) {
+				if (row.pendingDeploymentId !== deploymentId) continue;
+				rows.set(key, {
+					...row,
+					appliedFingerprint: row.pendingFingerprint ?? null,
+					appliedRefsDigest: row.pendingRefsDigest ?? null,
+					appliedAt: at,
+					pendingFingerprint: null,
+					pendingRefsDigest: null,
+					pendingDeploymentId: null,
+					queuedFingerprint: null,
+					queuedAt: null,
+				});
+			}
 		},
 	};
 	return { store, rows, row: () => rows.get("application:app-1") };
@@ -259,15 +277,29 @@ describe("checkServiceVaultRedeploy", () => {
 		const memory = memoryStore();
 		const enqueueRedeploy = vi.fn(async () => {});
 		const hasDeployInFlight = vi.fn(async () => false);
+		const readServiceNow = vi.fn(
+			async (): Promise<VaultRedeployServiceNow | undefined> => ({
+				status: "done",
+				vaultRedeployOnChange: true,
+			}),
+		);
 		const deps: VaultRedeployDeps = {
 			enqueueRedeploy,
 			hasDeployInFlight,
+			readServiceNow,
 			store: memory.store,
 			...overrides,
 		};
 		const check = (candidate = entity(ENV)) =>
 			checkServiceVaultRedeploy("application", candidate, deps);
-		return { ...memory, enqueueRedeploy, hasDeployInFlight, deps, check };
+		return {
+			...memory,
+			enqueueRedeploy,
+			hasDeployInFlight,
+			readServiceNow,
+			deps,
+			check,
+		};
 	};
 
 	beforeEach(() => {
@@ -381,6 +413,67 @@ describe("checkServiceVaultRedeploy", () => {
 		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		[
+			"stopped (idle)",
+			{ status: "idle", vaultRedeployOnChange: true },
+			"not-deployed",
+		],
+		[
+			"deploying (running)",
+			{ status: "running", vaultRedeployOnChange: true },
+			"busy",
+		],
+		[
+			"switched off",
+			{ status: "done", vaultRedeployOnChange: false },
+			"switched-off",
+		],
+		["deleted", undefined, "switched-off"],
+	] as const)(
+		"never queues for a service %s after the pass took its snapshot",
+		async (_, now, expected) => {
+			let current: VaultRedeployServiceNow | undefined = {
+				status: "done",
+				vaultRedeployOnChange: true,
+			};
+			const { check, enqueueRedeploy, readServiceNow, row } = setup();
+			readServiceNow.mockImplementation(async () => current);
+			await check();
+			const before = { ...row() };
+			secret = "rotated-1";
+			// The candidate still says "done" with the setting on; the change lands
+			// while the check waits on the provider, between the snapshot and the
+			// decision.
+			const candidate = entity(ENV);
+			mockFetch.mockImplementation(async () => {
+				current = now;
+				return answer();
+			});
+			expect(await check(candidate)).toBe(expected);
+			expect(candidate.status).toBe("done");
+			expect(readServiceNow).toHaveBeenLastCalledWith("application", "app-1");
+			expect(enqueueRedeploy).not.toHaveBeenCalled();
+			expect(row()?.queuedFingerprint ?? null).toBeNull();
+			if (expected === "switched-off") expect(row()).toEqual(before);
+		},
+	);
+
+	it("queues once the service is back to deployed after being stopped mid-pass", async () => {
+		let current: VaultRedeployServiceNow = {
+			status: "idle",
+			vaultRedeployOnChange: true,
+		};
+		const { check, enqueueRedeploy, readServiceNow } = setup();
+		readServiceNow.mockImplementation(async () => current);
+		await check();
+		secret = "rotated-1";
+		expect(await check()).toBe("not-deployed");
+		current = { status: "done", vaultRedeployOnChange: true };
+		expect(await check()).toBe("queued");
+		expect(enqueueRedeploy).toHaveBeenCalledTimes(1);
+	});
+
 	it("does not deploy an env edit that names other references (it waits for a deploy)", async () => {
 		const { check, enqueueRedeploy } = setup();
 		await check();
@@ -414,6 +507,72 @@ describe("checkServiceVaultRedeploy", () => {
 	});
 });
 
+describe("deploy hooks and the check together", () => {
+	let secret = "A";
+	beforeEach(() => {
+		secret = "A";
+		mockFetch.mockImplementation(async () =>
+			kvResponse({
+				GOOGLE_CLIENT_ID: "client-id",
+				GOOGLE_CLIENT_SECRET: secret,
+			}),
+		);
+	});
+
+	it("never deploys a reference added back without a deploy after a deploy that ran without it", async () => {
+		const { store, row } = memoryStore();
+		const enqueueRedeploy = vi.fn(async () => {});
+		const deps: VaultRedeployDeps = {
+			enqueueRedeploy,
+			hasDeployInFlight: async () => false,
+			readServiceNow: async () => ({
+				status: "done",
+				vaultRedeployOnChange: true,
+			}),
+			store,
+		};
+		const deploy = async (env: string, deploymentId: string) => {
+			await noteDeployVaultFingerprint(
+				"application",
+				{ ...entity(env), vaultRedeployOnChange: true },
+				"app-1",
+				deploymentId,
+				store,
+			);
+			await promoteVaultFingerprint(deploymentId, store);
+		};
+		const check = (env: string) =>
+			checkServiceVaultRedeploy("application", entity(env), deps);
+
+		// The service runs with its references at value A.
+		await deploy(ENV, "dep-1");
+		expect(await check(ENV)).toBe("unchanged");
+		const withRefs = row()?.appliedFingerprint;
+
+		// The references are removed from the env and the service is deployed:
+		// it now runs without any vault value, and that replaces the old state.
+		await deploy("PORT=8080", "dep-2");
+		expect(row()?.appliedFingerprint).toMatch(/^[0-9a-f]{64}$/);
+		expect(row()?.appliedFingerprint).not.toBe(withRefs);
+		expect(row()?.pendingDeploymentId).toBeNull();
+		expect(await check("PORT=8080")).toBe("no-references");
+
+		// Added back in the panel but not deployed, then the value changes: an
+		// env edit waiting for a deploy, never a rotation to redeploy.
+		secret = "B";
+		expect(await check(ENV)).toBe("refs-changed");
+		expect(enqueueRedeploy).not.toHaveBeenCalled();
+
+		// Deploying the edit makes it the running state again; a later rotation
+		// then redeploys as usual.
+		await deploy(ENV, "dep-3");
+		expect(await check(ENV)).toBe("unchanged");
+		secret = "C";
+		expect(await check(ENV)).toBe("queued");
+		expect(enqueueRedeploy).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe("noteDeployVaultFingerprint (deploy hook)", () => {
 	it("records the pending fingerprint of a deploy when the setting is on", async () => {
 		mockFetch.mockImplementation(async () =>
@@ -429,6 +588,21 @@ describe("noteDeployVaultFingerprint (deploy hook)", () => {
 		);
 		expect(row()?.pendingDeploymentId).toBe("dep-1");
 		expect(row()?.pendingFingerprint).toMatch(/^[0-9a-f]{64}$/);
+	});
+
+	it("records an empty pending state, without reading the vault, for a deploy with no reference", async () => {
+		const { store, row } = memoryStore();
+		await noteDeployVaultFingerprint(
+			"application",
+			{ ...entity("PORT=8080"), vaultRedeployOnChange: true },
+			"app-1",
+			"dep-1",
+			store,
+		);
+		expect(row()?.pendingDeploymentId).toBe("dep-1");
+		expect(row()?.pendingFingerprint).toBe(vaultFingerprint([], () => ""));
+		expect(row()?.pendingRefsDigest).toBe(vaultRefsDigest([]));
+		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
 	it("does nothing (and reads no vault) when the setting is off", async () => {

@@ -121,11 +121,30 @@ export type VaultRedeployStore = {
 		serviceId: string,
 		values: VaultRedeployStateValues,
 	) => Promise<void>;
+	/** The deployment ended `done`: its pending state becomes the applied one. */
+	promote: (deploymentId: string, at: Date) => Promise<void>;
+};
+
+const promoteInDb = async (deploymentId: string, at: Date) => {
+	await db
+		.update(vaultRedeployState)
+		.set({
+			appliedFingerprint: sql`${vaultRedeployState.pendingFingerprint}`,
+			appliedRefsDigest: sql`${vaultRedeployState.pendingRefsDigest}`,
+			appliedAt: at,
+			pendingFingerprint: null,
+			pendingRefsDigest: null,
+			pendingDeploymentId: null,
+			queuedFingerprint: null,
+			queuedAt: null,
+		})
+		.where(eq(vaultRedeployState.pendingDeploymentId, deploymentId));
 };
 
 const dbStore: VaultRedeployStore = {
 	find: (kind, serviceId) => findVaultRedeployState(kind, serviceId),
 	upsert: upsertVaultRedeployState,
+	promote: promoteInDb,
 };
 
 /**
@@ -178,11 +197,16 @@ export const noteDeployVaultFingerprint = async (
 	if (!entity.vaultRedeployOnChange) return;
 	try {
 		const { reaching } = collectServiceVaultRefs(entity);
-		if (reaching.length === 0) return;
-		const resolved = await resolveVaultRefValues(
-			reaching,
-			vaultScopeOf(entity),
-		);
+		// A deploy that resolves no reference still records what it runs: "no
+		// vault values". Its promotion then replaces the applied state of an
+		// earlier deploy that had references, so a reference added back later
+		// without a deploy reads as "refs-changed" (an env edit waiting for a
+		// deploy), never as a rotation of the old applied values. Not a cleared
+		// row: that would make the next check take the saved env as a baseline.
+		const resolved =
+			reaching.length === 0
+				? new Map<string, string>()
+				: await resolveVaultRefValues(reaching, vaultScopeOf(entity));
 		await store.upsert(kind, serviceId, {
 			pendingFingerprint: fingerprintOf(reaching, resolved),
 			pendingRefsDigest: vaultRefsDigest(reaching),
@@ -199,21 +223,12 @@ export const noteDeployVaultFingerprint = async (
  * Deploy hook: the deployment ended `done`, so the values it resolved are the
  * ones running now. Never throws.
  */
-export const promoteVaultFingerprint = async (deploymentId: string) => {
+export const promoteVaultFingerprint = async (
+	deploymentId: string,
+	store: VaultRedeployStore = dbStore,
+) => {
 	try {
-		await db
-			.update(vaultRedeployState)
-			.set({
-				appliedFingerprint: sql`${vaultRedeployState.pendingFingerprint}`,
-				appliedRefsDigest: sql`${vaultRedeployState.pendingRefsDigest}`,
-				appliedAt: new Date(),
-				pendingFingerprint: null,
-				pendingRefsDigest: null,
-				pendingDeploymentId: null,
-				queuedFingerprint: null,
-				queuedAt: null,
-			})
-			.where(eq(vaultRedeployState.pendingDeploymentId, deploymentId));
+		await store.promote(deploymentId, new Date());
 	} catch (error) {
 		console.error(
 			`${LOG_PREFIX} could not record the vault fingerprint of deployment ${deploymentId}`,
@@ -225,6 +240,8 @@ export const promoteVaultFingerprint = async (deploymentId: string) => {
 export type VaultRedeployCheckOutcome =
 	| "no-references"
 	| "not-deployed"
+	/** The setting was switched off (or the service deleted) while the pass ran: nothing recorded. */
+	| "switched-off"
 	| "busy"
 	| "error"
 	| "baseline"
@@ -244,9 +261,57 @@ export type VaultRedeployDeps = {
 		kind: VaultRedeployServiceKind,
 		candidate: VaultRedeployCandidate,
 	) => Promise<void>;
+	/**
+	 * The service's status and setting as they are now (undefined: deleted).
+	 * Read again right before a redeploy is queued, because the candidate is a
+	 * snapshot taken at the start of the pass, and each check before it can wait
+	 * on a provider. Defaults to the database.
+	 */
+	readServiceNow?: (
+		kind: VaultRedeployServiceKind,
+		serviceId: string,
+	) => Promise<VaultRedeployServiceNow | undefined>;
 	now?: () => Date;
 	store?: VaultRedeployStore;
 };
+
+export type VaultRedeployServiceNow = {
+	/** applicationStatus / composeStatus. */
+	status: string | null;
+	vaultRedeployOnChange: boolean;
+};
+
+const readServiceNowFromDb = async (
+	kind: VaultRedeployServiceKind,
+	serviceId: string,
+): Promise<VaultRedeployServiceNow | undefined> => {
+	if (kind === "application") {
+		const app = await db.query.applications.findFirst({
+			where: eq(applications.applicationId, serviceId),
+			columns: { applicationStatus: true, vaultRedeployOnChange: true },
+		});
+		return app
+			? {
+					status: app.applicationStatus,
+					vaultRedeployOnChange: app.vaultRedeployOnChange,
+				}
+			: undefined;
+	}
+	const stack = await db.query.compose.findFirst({
+		where: eq(compose.composeId, serviceId),
+		columns: { composeStatus: true, vaultRedeployOnChange: true },
+	});
+	return stack
+		? {
+				status: stack.composeStatus,
+				vaultRedeployOnChange: stack.vaultRedeployOnChange,
+			}
+		: undefined;
+};
+
+/** Never deployed, or stopped (idle): a check never starts a service. */
+const isNotDeployed = (status: string | null) =>
+	status === "idle" || status === null;
 
 /**
  * One check of one service. Resolves every reference its deploy would resolve,
@@ -279,8 +344,7 @@ export const checkServiceVaultRedeploy = async (
 		});
 		return "no-references";
 	}
-	// Never deployed, or stopped (idle): a check never starts a service.
-	if (candidate.status === "idle" || candidate.status === null) {
+	if (isNotDeployed(candidate.status)) {
 		await record("not-deployed");
 		return "not-deployed";
 	}
@@ -341,6 +405,27 @@ export const checkServiceVaultRedeploy = async (
 			await record("already-queued", clearError);
 			return "already-queued";
 		case "deploy": {
+			// The candidate is the pass's snapshot: the service may have been
+			// stopped, started or switched off since. Decide on what it is now.
+			const serviceNow = await (deps.readServiceNow ?? readServiceNowFromDb)(
+				kind,
+				candidate.serviceId,
+			);
+			if (!serviceNow?.vaultRedeployOnChange) {
+				// Switching resets the row; writing to it now would bring it back.
+				return "switched-off";
+			}
+			if (isNotDeployed(serviceNow.status)) {
+				await record("not-deployed", clearError);
+				return "not-deployed";
+			}
+			if (
+				serviceNow.status === "running" ||
+				(await deps.hasDeployInFlight(kind, candidate))
+			) {
+				await record("busy", clearError);
+				return "busy";
+			}
 			// Marked before the enqueue: if Dokploy stops in between, the change is
 			// not queued twice. A failed enqueue takes the mark back.
 			await record("queued", {
