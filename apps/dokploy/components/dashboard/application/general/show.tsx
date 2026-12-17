@@ -30,6 +30,7 @@ import {
 import { api } from "@/utils/api";
 import { DockerTerminalModal } from "../../settings/web-server/docker-terminal-modal";
 import { redeployCopy } from "../../shared/gha-provider-model";
+import { VaultRedeploySwitch } from "../../shared/vault-redeploy-switch";
 
 interface Props {
 	applicationId: string;
@@ -378,6 +379,14 @@ export const ShowGeneralApplication = ({ applicationId }: Props) => {
 								className="flex flex-row gap-2 items-center data-[state=checked]:bg-primary"
 							/>
 						</div>
+					)}
+
+					{canUpdateService && (
+						<VaultRedeploySwitch
+							serviceType="application"
+							serviceId={applicationId}
+							className="col-span-2 md:col-span-1"
+						/>
 					)}
 				</CardContent>
 			</Card>

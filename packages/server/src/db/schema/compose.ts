@@ -91,6 +91,10 @@ export const compose = pgTable("compose", {
 	owner: text("owner"),
 	branch: text("branch"),
 	autoDeploy: boolean("autoDeploy").$defaultFn(() => true),
+	// Redeploy when a ${{vault.*}} value it uses changes (docs/vault-redeploy-on-change.md).
+	vaultRedeployOnChange: boolean("vaultRedeployOnChange")
+		.notNull()
+		.default(false),
 	// Gitlab
 	gitlabProjectId: integer("gitlabProjectId"),
 	gitlabRepository: text("gitlabRepository"),
