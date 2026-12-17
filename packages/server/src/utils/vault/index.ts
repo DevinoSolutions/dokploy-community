@@ -4,6 +4,10 @@ import {
 	vaultProvider,
 } from "@dokploy/server/db/schema";
 import { eq } from "drizzle-orm";
+import {
+	quoteDotenvValue,
+	UNQUOTABLE_DOTENV_VALUE,
+} from "../docker/dotenv-quote";
 import { awsClient } from "./aws";
 import { awsParameterStoreClient } from "./aws-parameter-store";
 import { azureClient } from "./azure";
@@ -149,10 +153,83 @@ export const resolveVaultReferences = async (
 		}),
 	);
 
+	const placements = findRefPlacements(rawEnv);
+
 	return rawEnv.replace(
 		VAULT_REF_REGEX,
-		(_, providerName, ref) => resolved.get(refKey(providerName, ref)) ?? "",
+		(_, providerName: string, ref: string, offset: number) => {
+			const value = resolved.get(refKey(providerName, ref)) ?? "";
+			const placement = placements.get(offset);
+			if (placement === undefined) return value;
+			if (placement === "inside-unquoted") {
+				// Unquoted, dotenv ends the value at the first # or line break, so
+				// the rest of the secret (and of the value) would be dropped silently.
+				if (/[#\r\n]/.test(value)) {
+					throw new VaultResolutionError(
+						`Secret "${ref}" from vault provider "${providerName}" holds a # or a line break, and its reference sits inside a longer unquoted value, where dotenv would cut the value there. Put the whole value in quotes in the environment settings (for example KEY='prefix-\${{vault.${providerName}.${ref}}}').`,
+					);
+				}
+				return value;
+			}
+			const written = quoteDotenvValue(value);
+			if (written === null) {
+				throw new VaultResolutionError(
+					`Secret "${ref}" from vault provider "${providerName}" ${UNQUOTABLE_DOTENV_VALUE}. Change the secret, or put the reference inside quotes in the environment settings.`,
+				);
+			}
+			return written;
+		},
 	);
+};
+
+/**
+ * dotenv's own line rule (16.4.5 `LINE`), with `d` for the value's offsets.
+ * Kept identical so the panel text is split exactly as `parse` splits it.
+ */
+const DOTENV_LINE =
+	/(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/dgm;
+
+/** One of dotenv's quoted value forms, the whole of the (masked) value text. */
+const DOTENV_QUOTED_VALUE =
+	/^\s*(?:'(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`)\s*$/;
+
+/**
+ * Where each `${{vault.*}}` reference sits, by its offset:
+ * - `whole`: the whole, unquoted value of its line (`KEY=${{vault.p.ref}}`,
+ *   spaces around allowed). Quoted when the secret needs it.
+ * - `inside-unquoted`: part of a longer unquoted value
+ *   (`KEY=Bearer ${{vault.p.ref}}`). Substituted as plain text, and refused
+ *   when the secret holds a `#` or a line break, which dotenv would cut at.
+ * A reference that is not in the map (inside a value the panel quotes, inside
+ * another key's quoted block, or in a comment) keeps the plain text
+ * substitution it always had. Each reference is masked first so a `#` or quote
+ * inside its path does not change how the line splits.
+ */
+const findRefPlacements = (rawEnv: string) => {
+	const refEnds = new Map<number, number>();
+	const masked = rawEnv.replace(VAULT_REF_REGEX, (match, ...args) => {
+		const offset = args[2] as number;
+		refEnds.set(offset, offset + match.length);
+		return "v".repeat(match.length);
+	});
+
+	const placements = new Map<number, "whole" | "inside-unquoted">();
+	for (const line of masked.matchAll(DOTENV_LINE)) {
+		const span = line.indices?.[2];
+		if (!span) continue;
+		const text = masked.slice(span[0], span[1]);
+		if (DOTENV_QUOTED_VALUE.test(text)) continue;
+		const start = span[0] + (text.length - text.trimStart().length);
+		const end = span[1] - (text.length - text.trimEnd().length);
+		for (const [refStart, refEnd] of refEnds) {
+			if (refStart < start || refEnd > end) continue;
+			placements.set(
+				refStart,
+				refStart === start && refEnd === end ? "whole" : "inside-unquoted",
+			);
+		}
+	}
+	return placements;
 };
 
 type EnvBearingEntity = {
