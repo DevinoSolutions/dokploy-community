@@ -1,3 +1,4 @@
+import { parse } from "dotenv";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const findMany = vi.fn();
@@ -12,7 +13,18 @@ vi.mock("@dokploy/server/db", () => ({
 	},
 }));
 
-import { prepareEnvironmentVariables } from "@dokploy/server/utils/docker/utils";
+import { getAppEnvFileContent } from "@dokploy/server/utils/builders/utils";
+import {
+	dotenvValueNeedsQuotes,
+	quoteDotenvValue,
+} from "@dokploy/server/utils/docker/dotenv-quote";
+import { buildEnvFileContent } from "@dokploy/server/utils/docker/env-file";
+import {
+	getEnvironmentVariablesObject,
+	mergePredefinedEnvVariables,
+	prepareEnvironmentVariables,
+	prepareEnvironmentVariablesForFile,
+} from "@dokploy/server/utils/docker/utils";
 import {
 	getVaultResolutionMessage,
 	resolveVaultReferences,
@@ -991,7 +1003,8 @@ describe("vault resolution failures (T-11775)", () => {
 		},
 		assignments: assignedEverywhere,
 	};
-	const missingField = 'HashiCorp Vault: field "NOPE" not found in secret "app"';
+	const missingField =
+		'HashiCorp Vault: field "NOPE" not found in secret "app"';
 
 	it("raises a VaultResolutionError with the provider's own message", async () => {
 		findMany.mockResolvedValue([hashicorp]);
@@ -1037,5 +1050,410 @@ describe("vault resolution failures (T-11775)", () => {
 		expect(getVaultResolutionMessage(new Error("boom"))).toBeNull();
 		expect(getVaultResolutionMessage("boom")).toBeNull();
 		expect(getVaultResolutionMessage(undefined)).toBeNull();
+	});
+});
+
+describe("vault values that dotenv cannot read unquoted", () => {
+	// Five lines: BEGIN, three body lines, END. Unquoted, dotenv keeps only the first.
+	const PEM = [
+		"-----BEGIN PRIVATE KEY-----",
+		"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7",
+		"Vq8fQ3ZrXg5mJp0sT1uYkL2wN4bD6eH8iK0oP2qR4sU6tW8xY0z",
+		"aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV1wX2yZ3aB4cD5eF6g==",
+		"-----END PRIVATE KEY-----",
+	].join("\n");
+
+	const withSecrets = (secrets: Record<string, string>) => {
+		findMany.mockResolvedValue([
+			{
+				name: "prod",
+				providerType: "doppler",
+				config: { providerType: "doppler", serviceToken: "dp.st.token" },
+				assignments: assignedEverywhere,
+			},
+		]);
+		mockFetch.mockResolvedValue(jsonResponse(secrets));
+	};
+
+	const application = (
+		env: Partial<Record<"env" | "buildArgs" | "buildSecrets", string>>,
+	) => ({
+		env: env.env ?? null,
+		buildArgs: env.buildArgs ?? null,
+		buildSecrets: env.buildSecrets ?? null,
+		environment: {
+			environmentId: "env-1",
+			env: "",
+			project: { projectId: "proj-1", env: "", organizationId: "org-1" },
+		},
+	});
+
+	it("keeps a whole PEM key in the compose .env", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({ env: "PRIVATE_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1" }),
+		);
+		const lines = prepareEnvironmentVariablesForFile(resolved.env, "", "");
+
+		expect(lines).toEqual([`PRIVATE_KEY="${PEM}"`, 'AFTER="1"']);
+	});
+
+	it("keeps a whole PEM key in the application container Env", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({ env: "PRIVATE_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1" }),
+		);
+		const Env = prepareEnvironmentVariables(
+			mergePredefinedEnvVariables({ DOKPLOY_APP_NAME: "app" }, resolved.env),
+			resolved.environment.project.env,
+			resolved.environment.env,
+		);
+
+		expect(Env).toEqual([
+			"DOKPLOY_APP_NAME=app",
+			`PRIVATE_KEY=${PEM}`,
+			"AFTER=1",
+		]);
+	});
+
+	it("keeps a whole PEM key in build args and build secrets", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({
+				buildArgs: "SIGNING_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1",
+				buildSecrets: "NPM_KEY=${{vault.prod.PRIVATE_KEY}}",
+			}),
+		);
+		const args = prepareEnvironmentVariables(
+			resolved.buildArgs ?? null,
+			"",
+			"",
+		);
+		const secrets = getEnvironmentVariablesObject(
+			resolved.buildSecrets ?? null,
+			"",
+			"",
+		);
+
+		expect(args).toEqual([`SIGNING_KEY=${PEM}`, "AFTER=1"]);
+		expect(secrets).toEqual({ NPM_KEY: PEM });
+		expect(buildEnvFileContent([["SIGNING_KEY", PEM]])).toBe(
+			`SIGNING_KEY='${PEM}'\n`,
+		);
+	});
+
+	it("keeps a whole PEM key in the application's own .env, read back by dotenv", async () => {
+		withSecrets({ PRIVATE_KEY: PEM });
+
+		const resolved = await withResolvedVaultRefs(
+			application({ env: "PRIVATE_KEY=${{vault.prod.PRIVATE_KEY}}\nAFTER=1" }),
+		);
+		const content = getAppEnvFileContent(resolved.env, "", "");
+
+		expect(content).toBe(`PRIVATE_KEY='${PEM}'\nAFTER=1`);
+		expect(parse(content)).toEqual({ PRIVATE_KEY: PEM, AFTER: "1" });
+	});
+
+	it.each([
+		["a #", "pa#ss"],
+		["a quote at both ends", '"wrapped"'],
+		["surrounding spaces", "  padded  "],
+		["a single quote and a newline", "it's\nmulti-line"],
+	])("keeps a value with %s whole", async (_what, value) => {
+		withSecrets({ VALUE: value });
+
+		const resolved = await resolveVaultReferences(
+			"VALUE=${{vault.prod.VALUE}}\nAFTER=1",
+			scope,
+		);
+
+		expect(parse(resolved ?? "")).toEqual({ VALUE: value, AFTER: "1" });
+		expect(prepareEnvironmentVariables(resolved, "", "")).toEqual([
+			`VALUE=${value}`,
+			"AFTER=1",
+		]);
+	});
+
+	it("quotes a value holding a single quote with backticks", async () => {
+		withSecrets({ VALUE: "it's\nsecret" });
+
+		expect(
+			await resolveVaultReferences("VALUE=${{vault.prod.VALUE}}", scope),
+		).toBe("VALUE=`it's\nsecret`");
+	});
+
+	it("quotes a value holding both a single quote and a backtick with double quotes", async () => {
+		withSecrets({ VALUE: "it's `both`\nhunter2" });
+
+		const resolved = await resolveVaultReferences(
+			"VALUE=${{vault.prod.VALUE}}\nAFTER=1",
+			scope,
+		);
+
+		expect(resolved).toBe('VALUE="it\'s `both`\nhunter2"\nAFTER=1');
+		expect(parse(resolved ?? "")).toEqual({
+			VALUE: "it's `both`\nhunter2",
+			AFTER: "1",
+		});
+	});
+
+	it("refuses a value no dotenv quoting can carry, without echoing it", async () => {
+		withSecrets({ VALUE: 'it\'s `all` "three"\nhunter2' });
+
+		const error = await resolveVaultReferences(
+			"VALUE=${{vault.prod.VALUE}}",
+			scope,
+		).catch((caught) => caught);
+
+		expect(error).toBeInstanceOf(VaultResolutionError);
+		expect(error.message).toContain('"VALUE"');
+		expect(error.message).toContain('"prod"');
+		expect(error.message).not.toContain("hunter2");
+	});
+
+	it("leaves a value that needs no quotes byte for byte as before", async () => {
+		withSecrets({ VALUE: "postgres://user:p@ss$word=1@db:5432/app?x='y'" });
+
+		expect(
+			await resolveVaultReferences(
+				"VALUE=${{vault.prod.VALUE}}\n  SPACED = ${{vault.prod.VALUE}}  ",
+				scope,
+			),
+		).toBe(
+			"VALUE=postgres://user:p@ss$word=1@db:5432/app?x='y'\n  SPACED = postgres://user:p@ss$word=1@db:5432/app?x='y'  ",
+		);
+	});
+
+	it("leaves a reference the panel already quotes as it was", async () => {
+		withSecrets({ VALUE: "a#b\nc" });
+
+		expect(
+			await resolveVaultReferences(
+				"SINGLE='${{vault.prod.VALUE}}'\nDOUBLE=\"${{vault.prod.VALUE}}\"",
+				scope,
+			),
+		).toBe("SINGLE='a#b\nc'\nDOUBLE=\"a#b\nc\"");
+	});
+
+	it("leaves a reference embedded in a longer value as it was when dotenv keeps the secret whole", async () => {
+		withSecrets({ VALUE: "abc'def\"g`h=i j" });
+
+		const resolved = await resolveVaultReferences(
+			"URL=prefix-${{vault.prod.VALUE}}\nTAIL=${{vault.prod.VALUE}}-suffix\nTOKEN=Bearer ${{vault.prod.VALUE}}",
+			scope,
+		);
+
+		expect(resolved).toBe(
+			"URL=prefix-abc'def\"g`h=i j\nTAIL=abc'def\"g`h=i j-suffix\nTOKEN=Bearer abc'def\"g`h=i j",
+		);
+		expect(parse(resolved ?? "")).toEqual({
+			URL: "prefix-abc'def\"g`h=i j",
+			TAIL: "abc'def\"g`h=i j-suffix",
+			TOKEN: "Bearer abc'def\"g`h=i j",
+		});
+	});
+
+	it.each([
+		["a #", "abc#def"],
+		["a line break", "abc\ndef"],
+		["a CRLF", "abc\r\ndef"],
+		["a lone CR", "abc\rdef"],
+	])(
+		"refuses a reference inside a longer unquoted value when the secret holds %s, without echoing it",
+		async (_what, secret) => {
+			withSecrets({ TOKEN: secret });
+
+			const error = await resolveVaultReferences(
+				"TOKEN=Bearer ${{vault.prod.TOKEN}}",
+				scope,
+			).catch((caught) => caught);
+
+			expect(error).toBeInstanceOf(VaultResolutionError);
+			expect(error.message).toContain('"TOKEN"');
+			expect(error.message).toContain('"prod"');
+			expect(error.message).toContain("quotes in the environment settings");
+			expect(error.message).not.toContain("def");
+		},
+	);
+
+	it("refuses an embedded reference after a whole-value one on another line", async () => {
+		withSecrets({ PEM: "line1\nline2", TOKEN: "abc#def" });
+
+		await expect(
+			resolveVaultReferences(
+				"PEM=${{vault.prod.PEM}}\nURL=https://x/?t=${{vault.prod.TOKEN}}&v=1",
+				scope,
+			),
+		).rejects.toBeInstanceOf(VaultResolutionError);
+	});
+
+	it("keeps the whole secret when the panel quotes the longer value", async () => {
+		withSecrets({ TOKEN: "abc#def\nghi" });
+
+		const resolved = await resolveVaultReferences(
+			"TOKEN='Bearer ${{vault.prod.TOKEN}}'\nAFTER=1",
+			scope,
+		);
+
+		expect(resolved).toBe("TOKEN='Bearer abc#def\nghi'\nAFTER=1");
+		expect(parse(resolved ?? "")).toEqual({
+			TOKEN: "Bearer abc#def\nghi",
+			AFTER: "1",
+		});
+	});
+
+	it("leaves a reference in a comment as plain text", async () => {
+		withSecrets({ TOKEN: "abc#def" });
+
+		expect(
+			await resolveVaultReferences(
+				"# TOKEN=Bearer ${{vault.prod.TOKEN}}\nAFTER=1",
+				scope,
+			),
+		).toBe("# TOKEN=Bearer abc#def\nAFTER=1");
+	});
+
+	it("leaves a reference inside an earlier multi-line quoted value as it was", async () => {
+		withSecrets({ VALUE: "a#b" });
+
+		expect(
+			await resolveVaultReferences(
+				'BLOCK="first\nNESTED=${{vault.prod.VALUE}}\nlast"',
+				scope,
+			),
+		).toBe('BLOCK="first\nNESTED=a#b\nlast"');
+	});
+});
+
+describe("quoteDotenvValue reads back through dotenv", () => {
+	/** What dotenv returns for a value: it turns CR and CRLF into LF first. */
+	const asRead = (value: string) => value.replace(/\r\n?/g, "\n");
+
+	/** The written line between two neighbours, as a whole .env file. */
+	const inFile = (written: string) => `BEFORE=1\nK=${written}\nAFTER=2`;
+
+	const PEM_LIKE = [
+		"-----BEGIN EC PRIVATE KEY-----",
+		"MHcCAQEEIOa+b/c=dEfGh0123456789abcdefABCDEF/+==",
+		"-----END EC PRIVATE KEY-----",
+	].join("\n");
+
+	it("double-quotes a value holding both ' and ` that dotenv reads back whole", () => {
+		const value = "it's `both`#42";
+
+		expect(parse('VALUE="it\'s `both`#42"').VALUE).toBe(value);
+		expect(quoteDotenvValue(value)).toBe('"it\'s `both`#42"');
+	});
+
+	it("keeps deploying an app whose panel already double-quotes such a value", () => {
+		const content = getAppEnvFileContent(
+			'VALUE="it\'s `both`#42"\nAFTER=1',
+			"",
+			"",
+		);
+
+		expect(content).toBe('VALUE="it\'s `both`#42"\nAFTER=1');
+		expect(parse(content)).toEqual({ VALUE: "it's `both`#42", AFTER: "1" });
+	});
+
+	it.each<[string, string, string | null]>([
+		["empty", "", ""],
+		["a single quote inside", "it's", "it's"],
+		["double quotes inside", 'say "hi"', 'say "hi"'],
+		["a backtick inside", "back`tick", "back`tick"],
+		["equals signs", "a=b==c", "a=b==c"],
+		["inner spaces", "two words here", "two words here"],
+		["a trailing backslash", "C:\\dir\\", "C:\\dir\\"],
+		["a literal \\n escape", "a\\nb", "a\\nb"],
+		["unicode", "ünïcødé 🔑 日本語", "ünïcødé 🔑 日本語"],
+		["a #", "pa#ss", "'pa#ss'"],
+		["only a #", "#", "'#'"],
+		["leading and trailing spaces", "  padded  ", "'  padded  '"],
+		["a leading space", " lead", "' lead'"],
+		["a trailing space", "trail ", "'trail '"],
+		["a line break", "one\ntwo", "'one\ntwo'"],
+		["a PEM-like block", PEM_LIKE, `'${PEM_LIKE}'`],
+		["a value already single-quoted", "'quoted'", "`'quoted'`"],
+		["a value already double-quoted", '"quoted"', "'\"quoted\"'"],
+		["a value already backticked", "`quoted`", "'`quoted`'"],
+		["a ' and a line break", "it's\nmulti", "`it's\nmulti`"],
+		["a ', a ` and a #", "it's `both`#42", '"it\'s `both`#42"'],
+		["a #, a \\n escape and a '", "a\\nb#c'", "`a\\nb#c'`"],
+		["a CRLF line end", "one\r\ntwo", "'one\r\ntwo'"],
+		["all three quotes and a #", 'it\'s `all` "three"#', null],
+		["' and ` with a \\n escape and a #", "it's `x`\\n#", null],
+		["a # and a trailing backslash", "a#b\\", null],
+	])("value with %s", (_what, value, expected) => {
+		const written = quoteDotenvValue(value);
+
+		expect(written).toBe(expected);
+		if (written !== null) {
+			expect(parse(`K=${written}`).K).toBe(asRead(value));
+			expect(parse(inFile(written))).toEqual({
+				BEFORE: "1",
+				K: asRead(value),
+				AFTER: "2",
+			});
+		}
+	});
+
+	it("writes every value that needs no quotes byte for byte, as before the quoting", () => {
+		const plain = [
+			"",
+			"1",
+			"postgres://user:p@ss$word=1@db:5432/app?x='y'",
+			'{"json":true,"list":[1,2]}',
+			"it's ok",
+			"a`b",
+			"x\\",
+			"ünïcødé 🔑",
+			"tab\tinside",
+		];
+		const env = plain.map((value, index) => `V${index}=${value}`).join("\n");
+
+		for (const value of plain) {
+			expect(dotenvValueNeedsQuotes(value)).toBe(false);
+			expect(quoteDotenvValue(value)).toBe(value);
+		}
+		// Before the quoting, the app's .env was prepareEnvironmentVariables joined.
+		expect(getAppEnvFileContent(env, "", "")).toBe(
+			prepareEnvironmentVariables(env, "", "").join("\n"),
+		);
+	});
+
+	it("round-trips a seeded spread of awkward values, or refuses them", () => {
+		// mulberry32: a fixed seed, so a failure is the same on every run.
+		let seed = 0x5eed660;
+		const random = () => {
+			seed = (seed + 0x6d2b79f5) | 0;
+			let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+			t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+		};
+		const alphabet = [..."ab=#'\"` \\\n\r$", "é", "🔑", "\\n", "\\r", "\r\n"];
+		let refused = 0;
+		for (let round = 0; round < 3000; round++) {
+			const length = Math.floor(random() * 10);
+			let value = "";
+			for (let i = 0; i < length; i++) {
+				value += alphabet[Math.floor(random() * alphabet.length)];
+			}
+			const written = quoteDotenvValue(value);
+			if (!dotenvValueNeedsQuotes(value)) expect(written).toBe(value);
+			if (written === null) {
+				refused++;
+				continue;
+			}
+			expect(parse(inFile(written))).toEqual({
+				BEFORE: "1",
+				K: asRead(value),
+				AFTER: "2",
+			});
+		}
+		// Most awkward values have a form; only the truly unquotable ones are refused.
+		expect(refused).toBeLessThan(3000 / 4);
 	});
 });
