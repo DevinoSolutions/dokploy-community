@@ -81,20 +81,83 @@ export const resolveVaultReferences = async (
 		);
 	}
 
+	const resolved = await resolveVaultRefValues(
+		matches.map((match) => ({
+			provider: match[1] as string,
+			ref: match[2] as string,
+		})),
+		scope,
+	);
+
+	const placements = findRefPlacements(rawEnv);
+
+	return rawEnv.replace(
+		VAULT_REF_REGEX,
+		(_, providerName: string, ref: string, offset: number) => {
+			const value = resolved.get(refKey(providerName, ref)) ?? "";
+			const placement = placements.get(offset);
+			if (placement === undefined) return value;
+			if (placement === "inside-unquoted") {
+				// Unquoted, dotenv ends the value at the first # or line break, so
+				// the rest of the secret (and of the value) would be dropped silently.
+				if (/[#\r\n]/.test(value)) {
+					throw new VaultResolutionError(
+						`Secret "${ref}" from vault provider "${providerName}" holds a # or a line break, and its reference sits inside a longer unquoted value, where dotenv would cut the value there. Put the whole value in quotes in the environment settings (for example KEY='prefix-\${{vault.${providerName}.${ref}}}').`,
+					);
+				}
+				return value;
+			}
+			const written = quoteDotenvValue(value);
+			if (written === null) {
+				throw new VaultResolutionError(
+					`Secret "${ref}" from vault provider "${providerName}" ${UNQUOTABLE_DOTENV_VALUE}. Change the secret, or put the reference inside quotes in the environment settings.`,
+				);
+			}
+			return written;
+		},
+	);
+};
+
+/** One `${{vault.<provider>.<ref>}}` reference, without its value. */
+export type VaultRef = { provider: string; ref: string };
+
+/** Every vault reference in `text`, in order of appearance (duplicates kept). */
+export const findVaultRefs = (text: string | null | undefined): VaultRef[] =>
+	text
+		? [...text.matchAll(VAULT_REF_REGEX)].map((match) => ({
+				provider: match[1] as string,
+				ref: match[2] as string,
+			}))
+		: [];
+
+/** Key of a resolved value in the map `resolveVaultRefValues` returns. */
+export const vaultRefKey = (ref: VaultRef) => refKey(ref.provider, ref.ref);
+
+/**
+ * Resolves `refs` with the rules every deploy uses: the provider must exist in
+ * the organization and be assigned to the project/environment, each provider is
+ * asked once for all of its refs, and a missing value is an error. Returns the
+ * values keyed by `vaultRefKey`. Throws VaultResolutionError on any failure.
+ */
+export const resolveVaultRefValues = async (
+	refs: VaultRef[],
+	scope: VaultResolutionScope,
+): Promise<Map<string, string>> => {
 	const refsByProvider = new Map<string, Set<string>>();
-	for (const match of matches) {
-		const providerName = match[1] as string;
-		const ref = match[2] as string;
-		const refs = refsByProvider.get(providerName) ?? new Set<string>();
-		refs.add(ref);
-		refsByProvider.set(providerName, refs);
+	for (const { provider: providerName, ref } of refs) {
+		const providerRefs = refsByProvider.get(providerName) ?? new Set<string>();
+		providerRefs.add(ref);
+		refsByProvider.set(providerName, providerRefs);
+	}
+	const resolved = new Map<string, string>();
+	if (refsByProvider.size === 0) {
+		return resolved;
 	}
 
 	const providers = await db.query.vaultProvider.findMany({
 		where: eq(vaultProvider.organizationId, scope.organizationId),
 	});
 
-	const resolved = new Map<string, string>();
 	await Promise.all(
 		[...refsByProvider.entries()].map(async ([providerName, refs]) => {
 			const provider = providers.find((p) => p.name === providerName);
@@ -153,33 +216,7 @@ export const resolveVaultReferences = async (
 		}),
 	);
 
-	const placements = findRefPlacements(rawEnv);
-
-	return rawEnv.replace(
-		VAULT_REF_REGEX,
-		(_, providerName: string, ref: string, offset: number) => {
-			const value = resolved.get(refKey(providerName, ref)) ?? "";
-			const placement = placements.get(offset);
-			if (placement === undefined) return value;
-			if (placement === "inside-unquoted") {
-				// Unquoted, dotenv ends the value at the first # or line break, so
-				// the rest of the secret (and of the value) would be dropped silently.
-				if (/[#\r\n]/.test(value)) {
-					throw new VaultResolutionError(
-						`Secret "${ref}" from vault provider "${providerName}" holds a # or a line break, and its reference sits inside a longer unquoted value, where dotenv would cut the value there. Put the whole value in quotes in the environment settings (for example KEY='prefix-\${{vault.${providerName}.${ref}}}').`,
-					);
-				}
-				return value;
-			}
-			const written = quoteDotenvValue(value);
-			if (written === null) {
-				throw new VaultResolutionError(
-					`Secret "${ref}" from vault provider "${providerName}" ${UNQUOTABLE_DOTENV_VALUE}. Change the secret, or put the reference inside quotes in the environment settings.`,
-				);
-			}
-			return written;
-		},
-	);
+	return resolved;
 };
 
 /**
@@ -232,7 +269,7 @@ const findRefPlacements = (rawEnv: string) => {
 	return placements;
 };
 
-type EnvBearingEntity = {
+export type EnvBearingEntity = {
 	env: string | null;
 	buildArgs?: string | null;
 	buildSecrets?: string | null;
@@ -247,14 +284,19 @@ type EnvBearingEntity = {
 	};
 };
 
+/** The scope a deploy of `entity` resolves its vault references in. */
+export const vaultScopeOf = (
+	entity: EnvBearingEntity,
+): VaultResolutionScope => ({
+	organizationId: entity.environment.project.organizationId,
+	projectId: entity.environment.project.projectId,
+	environmentId: entity.environment.environmentId,
+});
+
 export const withResolvedVaultRefs = async <T extends EnvBearingEntity>(
 	entity: T,
 ): Promise<T> => {
-	const scope: VaultResolutionScope = {
-		organizationId: entity.environment.project.organizationId,
-		projectId: entity.environment.project.projectId,
-		environmentId: entity.environment.environmentId,
-	};
+	const scope = vaultScopeOf(entity);
 	const resolve = (value: string | null | undefined) =>
 		resolveVaultReferences(value ?? null, scope);
 

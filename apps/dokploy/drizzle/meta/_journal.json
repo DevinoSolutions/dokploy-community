@@ -1695,6 +1695,13 @@
       "when": 1796968821479,
       "tag": "0243_upstream_v0_31_8",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1797526900668,
+      "tag": "0244_vault_redeploy_on_change",
+      "breakpoints": true
     }
   ]
 }
