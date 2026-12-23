@@ -45,6 +45,7 @@ interface FakeOptions {
 	restartOnRename?: boolean;
 	backupRunning?: boolean;
 	oldImage?: string;
+	networks?: Record<string, { NetworkID: string; Aliases?: string[] }>;
 }
 
 // An image ID that is a pure function of the reference, so every tag here
@@ -68,6 +69,7 @@ const fakeDocker = ({
 	restartOnRename = false,
 	backupRunning = false,
 	oldImage = `traefik:v${TRAEFIK_VERSION}`,
+	networks = { "dokploy-network": { NetworkID: "net-dokploy" } },
 }: FakeOptions = {}) => {
 	const log: string[] = [];
 	const containers: {
@@ -104,6 +106,10 @@ const fakeDocker = ({
 	};
 
 	const container = (ref: string) => ({
+		// dockerode exposes it, and the recreate reads it to connect the networks.
+		get id() {
+			return find(ref).id;
+		},
 		inspect: async () => {
 			const c = find(ref);
 			const startedAt =
@@ -113,6 +119,7 @@ const fakeDocker = ({
 				Image: imageId(c.image ?? ""),
 				Config: { Image: c.image },
 				State: { Running: c.running, StartedAt: startedAt },
+				NetworkSettings: { Networks: c.id === "old" ? networks : {} },
 			};
 		},
 		rename: async ({ name }: { name: string }) => {
@@ -179,6 +186,20 @@ const fakeDocker = ({
 				done(null, pullEvents);
 			},
 		},
+		getNetwork: (id: string) => ({
+			connect: async ({
+				Container,
+				EndpointConfig,
+			}: {
+				Container: string;
+				EndpointConfig?: { Aliases?: string[] };
+			}) => {
+				const aliases = EndpointConfig?.Aliases?.join(",") ?? "";
+				log.push(
+					`connect ${id} -> ${Container}${aliases ? ` (${aliases})` : ""}`,
+				);
+			},
+		}),
 		getContainer: (ref: string) => container(ref),
 		createContainer: async (settings: Record<string, unknown>) => {
 			const name = settings.name as string;
@@ -260,6 +281,38 @@ describe("initializeStandaloneTraefik", () => {
 	});
 
 	// Only the explicit update (and a first install) downloads an image.
+	it("reconnects every other network the old container was on, with its aliases", async () => {
+		const fake = fakeDocker({
+			networks: {
+				"dokploy-network": { NetworkID: "net-dokploy" },
+				"stack-network": { NetworkID: "net-stack", Aliases: ["traefik"] },
+				"extra-network": { NetworkID: "net-extra" },
+			},
+		});
+
+		const error = await recreate(fake);
+
+		expect(error).toBeNull();
+		// dokploy-network comes from the create call, so it must not be connected twice.
+		expect(fake.log.filter((line) => line.startsWith("connect"))).toEqual([
+			"connect net-stack -> new (traefik)",
+			"connect net-extra -> new",
+		]);
+		// Connected before the start, so the new Traefik never serves without them.
+		expect(
+			fake.log.indexOf("connect net-stack -> new (traefik)"),
+		).toBeLessThan(fake.log.indexOf("start new"));
+	});
+
+	it("connects no extra network when the old container was only on dokploy-network", async () => {
+		const fake = fakeDocker();
+
+		const error = await recreate(fake);
+
+		expect(error).toBeNull();
+		expect(fake.log.some((line) => line.startsWith("connect"))).toBe(false);
+	});
+
 	it("downloads the image first and touches nothing when the download fails", async () => {
 		const fake = fakeDocker({
 			imagePresent: false,

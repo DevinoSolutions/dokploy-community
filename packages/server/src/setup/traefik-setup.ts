@@ -263,6 +263,10 @@ export const recreateStandaloneTraefik = async ({
 	const { exposedPorts, portBindings } =
 		buildStandalonePortBindings(additionalPorts);
 
+	const otherNetworks = Object.entries(
+		currentInfo?.NetworkSettings?.Networks ?? {},
+	).filter(([name]) => name !== "dokploy-network");
+
 	const settings: ContainerCreateOptions = {
 		name: containerName,
 		Image: imageName,
@@ -327,6 +331,12 @@ export const recreateStandaloneTraefik = async ({
 
 	try {
 		const created = await docker.createContainer(settings);
+		for (const [, endpoint] of otherNetworks) {
+			await docker.getNetwork(endpoint.NetworkID).connect({
+				Container: created.id,
+				EndpointConfig: { Aliases: endpoint.Aliases },
+			});
+		}
 		await created.start();
 		await waitUntilStable(created);
 	} catch (error) {
