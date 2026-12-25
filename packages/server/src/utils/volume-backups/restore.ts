@@ -20,15 +20,16 @@ export const restoreVolume = async (
 	serverId: string,
 	serviceType: "application" | "compose",
 ) => {
-	// Volume backups only write `<prefix>/<volume>-<timestamp>.tar` below the
-	// destination root, and prefixes cannot hold these characters. Anything else
-	// is not one of our archives, and the name is also used as a local path.
+	// Volume backups only write `<prefix>/<volume>-<timestamp>.tar` (plus `.zst`
+	// or `.gz` when compressed) below the destination root, and prefixes cannot
+	// hold these characters. Anything else is not one of our archives, and the
+	// name is also used as a local path.
 	if (
 		!isSafeBackupPath(backupFileName) ||
 		!isSafeRestoreFilePath(backupFileName)
 	) {
 		throw new Error(
-			"Invalid backup file name: it must be a relative .tar path without .. segments, control characters, backticks, $, double quotes or backslashes",
+			"Invalid backup file name: it must be a relative .tar, .tar.zst or .tar.gz path without .. segments, control characters, backticks, $, double quotes or backslashes",
 		);
 	}
 	const destination = await findDestinationById(destinationId);
@@ -46,6 +47,57 @@ export const restoreVolume = async (
 		envVars,
 	);
 
+	// `.tar` and `.tar.gz` are read by the helper's tar, which detects gzip on
+	// its own. The `ubuntu` helper image has no zstd, so a `.tar.zst` is
+	// decompressed where this command runs, into a named pipe the helper's tar
+	// reads: no uncompressed copy is written.
+	const isZstd = backupFileName.endsWith(".tar.zst");
+	const localArchive = quote([`${volumeBackupPath}/${backupFileName}`]);
+	const pipe = quote([`${volumeBackupPath}/${backupFileName}.pipe`]);
+	const requireZstdCommand = isZstd
+		? `
+	if ! command -v zstd >/dev/null 2>&1; then
+		echo "❌ zstd is required to restore a .tar.zst volume backup and is not installed on this server"
+		exit 1
+	fi
+	`
+		: "";
+	const tarCommand = (fileName: string, script: string) => `docker run --rm \
+		-v ${quote([`${volumeName}:/volume_data`])} \
+		-v ${quote([`${volumeBackupPath}:/backup`])} \
+		-e BACKUP_FILE_NAME=${quote([fileName])} \
+		ubuntu \
+		bash -c '${script}'`;
+	// tar stops reading at the end-of-archive marker, before the padding that
+	// follows it. Reading the pipe to its end lets zstd finish and report its
+	// own status, instead of dying on a closed pipe after a good restore.
+	// zstd waits on the pipe until tar opens it, so it is stopped when the
+	// helper fails before that.
+	const extractCommand = isZstd
+		? `rm -f ${pipe}
+	mkfifo ${pipe}
+	zstd -q -d -c ${localArchive} > ${pipe} &
+	DOKPLOY_VOLUME_ZSTD_PID=$!
+	DOKPLOY_VOLUME_TAR_STATUS=0
+	${tarCommand(`${backupFileName}.pipe`, 'cd /volume_data && { tar xf - . && cat > /dev/null; } < "/backup/$BACKUP_FILE_NAME"')} || DOKPLOY_VOLUME_TAR_STATUS=$?
+	if [ "$DOKPLOY_VOLUME_TAR_STATUS" != 0 ]; then
+		kill "$DOKPLOY_VOLUME_ZSTD_PID" 2>/dev/null || true
+	fi
+	DOKPLOY_VOLUME_ZSTD_STATUS=0
+	wait "$DOKPLOY_VOLUME_ZSTD_PID" || DOKPLOY_VOLUME_ZSTD_STATUS=$?
+	rm -f ${pipe}
+	if [ "$DOKPLOY_VOLUME_TAR_STATUS" != 0 ]; then
+		exit "$DOKPLOY_VOLUME_TAR_STATUS"
+	fi
+	if [ "$DOKPLOY_VOLUME_ZSTD_STATUS" != 0 ]; then
+		echo "Decompressing the backup failed with exit code $DOKPLOY_VOLUME_ZSTD_STATUS"
+		exit 1
+	fi`
+		: tarCommand(
+				backupFileName,
+				'cd /volume_data && tar xf "/backup/$BACKUP_FILE_NAME" .',
+			);
+
 	// Base restore command that creates the volume and restores data
 	const baseRestoreCommand = `
 	set -e
@@ -57,17 +109,13 @@ export const restoreVolume = async (
 	${downloadCommand}
 	echo "Download completed ✅"
 	echo "Creating new volume and restoring data..."
-	docker run --rm \
-		-v ${quote([`${volumeName}:/volume_data`])} \
-		-v ${quote([`${volumeBackupPath}:/backup`])} \
-		-e BACKUP_FILE_NAME=${quote([backupFileName])} \
-		ubuntu \
-		bash -c 'cd /volume_data && tar xf "/backup/$BACKUP_FILE_NAME" .'
+	${extractCommand}
 	echo "Volume restore completed ✅"
 	`;
 
 	// Function to check if volume exists and get containers using it
 	const checkVolumeCommand = `
+	${requireZstdCommand}
 	# Check if volume exists
 	VOLUME_EXISTS=$(docker volume ls -q --filter name="^${volumeName}$" | wc -l)
 	echo "Volume exists: $VOLUME_EXISTS"

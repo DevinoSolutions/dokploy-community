@@ -26,12 +26,24 @@ export const backupPathSchema = z
 	.refine(isSafeBackupPath, BACKUP_PATH_ERROR);
 
 /**
- * A restorable volume backup is a relative `.tar` path below the destination
- * root. Rejects `..` segments and a leading slash, which would otherwise point
- * the download target outside the volume backups directory.
+ * Archive names a volume backup can have, longest first: zstd and gzip
+ * compressed tarballs, and the plain `.tar` written before compression (and
+ * still written with DOKPLOY_VOLUME_BACKUP_COMPRESSION=none).
+ */
+export const VOLUME_BACKUP_EXTENSIONS = [
+	".tar.zst",
+	".tar.gz",
+	".tar",
+] as const;
+
+/**
+ * A restorable volume backup is a relative `.tar`, `.tar.zst` or `.tar.gz`
+ * path below the destination root. Rejects `..` segments and a leading slash,
+ * which would otherwise point the download target outside the volume backups
+ * directory.
  */
 export const isSafeRestoreFilePath = (value: string) =>
-	value.endsWith(".tar") &&
+	VOLUME_BACKUP_EXTENSIONS.some((extension) => value.endsWith(extension)) &&
 	!value.startsWith("/") &&
 	!value.split("/").includes("..");
 

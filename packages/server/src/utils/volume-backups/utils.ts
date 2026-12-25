@@ -1,5 +1,6 @@
 import path from "node:path";
 import { paths } from "@dokploy/server/constants";
+import { VOLUME_BACKUP_EXTENSIONS } from "@dokploy/server/db/validations/backup";
 import { logger } from "@dokploy/server/lib/logger";
 import {
 	createDeploymentVolumeBackup,
@@ -161,7 +162,13 @@ const cleanupOldVolumeBackups = async (
 			path: backupFilesPath,
 			envVars,
 		} = await getRclonePathAndFlags(destination, effectivePrefix);
-		const listCommand = `rclone lsf ${rcloneFlags.join(" ")} --include ${quote([`${volumeName}-*.tar`])} ${quote([backupFilesPath])}`;
+		// One sequence for every archive format: the timestamp comes before the
+		// extension, so `.tar` files from before compression sort with the
+		// `.tar.zst`/`.tar.gz` ones and age out under the same keepLatestCount.
+		const includeFlags = VOLUME_BACKUP_EXTENSIONS.map(
+			(extension) => `--include ${quote([`${volumeName}-*${extension}`])}`,
+		).join(" ");
+		const listCommand = `rclone lsf ${rcloneFlags.join(" ")} ${includeFlags} ${quote([backupFilesPath])}`;
 		const sortAndPick = `sort -r | tail -n +$((${keepLatestCount}+1)) | xargs -I{}`;
 		const deleteCommand = `rclone delete ${rcloneFlags.join(" ")} ${quote([`${backupFilesPath}{}`])}`;
 		// Export crypt passwords so the xargs-spawned `rclone delete` inherits them.
@@ -262,9 +269,10 @@ export const runVolumeBackup = async (volumeBackupId: string) => {
 			VOLUME_BACKUPS_PATH,
 			volumeBackup.appName,
 		);
-		// delete all the .tar files. Best-effort: a cleanup failure must not
+		// delete all the local archives (.tar, .tar.zst, .tar.gz) and their
+		// named pipes. Best-effort: a cleanup failure must not
 		// swallow the original error or leave the deployment stuck on "running".
-		const command = `rm -rf ${quote([volumeBackupPath])}/*.tar`;
+		const command = `rm -rf ${quote([volumeBackupPath])}/*.tar ${quote([volumeBackupPath])}/*.tar.*`;
 		try {
 			if (serverId) {
 				await execAsyncRemote(serverId, command);

@@ -487,6 +487,9 @@ describe("extractBackupArtifactPath", () => {
 		expect(extractBackupArtifactPath("wrote volume-data.tar")).toBe(
 			"volume-data.tar",
 		);
+		expect(
+			extractBackupArtifactPath("Backup file name: data-2026.tar.zst"),
+		).toBe("data-2026.tar.zst");
 	});
 
 	it("returns the last artifact when several appear", () => {
