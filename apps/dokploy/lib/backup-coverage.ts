@@ -366,10 +366,10 @@ export const serviceMatchesSearch = (
 
 // A path/key ending in a known backup artifact extension. `[^\s"'`()]+` walks
 // back to the previous separator so the whole path (including any `bucket/` or
-// `:s3:` remote prefix) is captured. `tar.gz` precedes bare `tar` so a gzipped
-// tarball is not truncated.
+// `:s3:` remote prefix) is captured. `tar.gz` and `tar.zst` precede bare `tar`
+// so a compressed tarball is not truncated.
 const BACKUP_ARTIFACT_PATTERN =
-	/[^\s"'`()]+\.(?:sql\.gz|bson\.gz|dump\.gz|tar\.gz|zip|tar)/gi;
+	/[^\s"'`()]+\.(?:sql\.gz|bson\.gz|dump\.gz|tar\.gz|tar\.zst|zip|tar)/gi;
 
 /**
  * Extract the uploaded artifact path from a backup run log, or null when none

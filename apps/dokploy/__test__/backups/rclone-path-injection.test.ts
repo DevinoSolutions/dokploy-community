@@ -406,7 +406,8 @@ describe("volume backups", () => {
 			"a/../../b.tar",
 			"/etc/cron.d/x.tar",
 			"my-app/vol.sql.gz",
-			"my-app/vol.tar.gz",
+			"my-app/vol.tar.zst.part",
+			"../my-app/vol.tar.zst",
 		]) {
 			await expect(
 				restoreVolume("app-1", "dest-1", "my-volume", name, "", "application"),

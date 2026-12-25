@@ -1,5 +1,24 @@
 import { spawnSync } from "node:child_process";
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+// The compressor writes the archive where the command runs, so the backups
+// directory has to be a real, disposable one.
+const mocks = vi.hoisted(() => ({ root: "" }));
+const root = mkdtempSync(path.join(tmpdir(), "dokploy-volume-tar-exit-"));
+mocks.root = root;
+
+vi.mock("@dokploy/server/constants", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@dokploy/server/constants")>()),
+	paths: () => ({
+		VOLUME_BACKUPS_PATH: `${mocks.root}/volume-backups`,
+		VOLUME_BACKUP_LOCK_PATH: `${mocks.root}/lock`,
+	}),
+}));
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 vi.mock("@dokploy/server/services/destination", () => ({
 	findDestinationById: vi.fn(async () => ({
@@ -33,7 +52,6 @@ const runWithTarExit = async (tarExit: number) => {
 	const shims = [
 		`docker() { bash -c "cd() { :; }; tar() { return ${tarExit}; }; \${@: -1}"; }`,
 		"rclone() { :; }",
-		"rm() { :; }",
 	].join("\n");
 
 	return spawnSync("bash", ["-c", `${shims}\n${command}`], {

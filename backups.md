@@ -30,7 +30,7 @@ Each dump is streamed straight to the destination, with no copy kept on the serv
 
 ## Volume backups
 
-Applications and Compose services have a **Volume Backups** tab. Click **Add Volume Backup** and set a task name, schedule, destination, the volume, a prefix and **Keep Latest Backups**. Dokploy packs the volume as an uncompressed `.tar`. **Turn Off Container During Backup** stops the container for the duration to avoid corrupt files, which interrupts the service briefly. **Run Manual Volume Backup** starts one by hand.
+Applications and Compose services have a **Volume Backups** tab. Click **Add Volume Backup** and set a task name, schedule, destination, the volume, a prefix and **Keep Latest Backups**. Dokploy packs the volume as a zstd-compressed `.tar.zst` (level 3), or a gzip `.tar.gz` on a server that has no `zstd`. Set `DOKPLOY_VOLUME_BACKUP_COMPRESSION` on the Dokploy service to `gzip` or `none` to change that for the whole instance; `none` writes the uncompressed `.tar` of earlier versions. Older `.tar` backups stay restorable and count toward **Keep Latest Backups** together with the compressed ones. **Turn Off Container During Backup** stops the container for the duration to avoid corrupt files, which interrupts the service briefly. **Run Manual Volume Backup** starts one by hand.
 
 ## Back up Dokploy itself
 
