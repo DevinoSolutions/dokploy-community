@@ -380,6 +380,31 @@ describe("checkServiceVaultRedeploy", () => {
 		},
 	);
 
+	it("asks a Resync that is away once per check, without the minute a deploy waits", async () => {
+		findMany.mockResolvedValue([
+			{
+				name: "resync",
+				providerType: "resync",
+				config: {
+					providerType: "resync",
+					url: "http://openbao:8200",
+					organizationId: "k3v9w2m8q1x7",
+					projectId: "p4n6t0c2z8r5",
+					token: "test-token",
+				},
+				assignments: [{ projectId: "proj-1", environmentIds: [] }],
+			},
+		]);
+		mockFetch.mockImplementation(async () => failingResponse(502));
+		const { check, enqueueRedeploy, row } = setup();
+
+		expect(await check(entity("KEY=${{vault.resync.prod:KEY}}"))).toBe("error");
+
+		expect(mockFetch).toHaveBeenCalledTimes(1);
+		expect(enqueueRedeploy).not.toHaveBeenCalled();
+		expect(row()?.lastCheckError).toContain("status 502");
+	});
+
 	it("never deploys when a provider is not assigned to the project any more", async () => {
 		const { check, enqueueRedeploy } = setup();
 		await check();
