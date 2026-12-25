@@ -22,6 +22,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { importedVariableNames } from "@/lib/vault-import-names";
 import { api } from "@/utils/api";
 
 interface Props {
@@ -30,14 +31,6 @@ interface Props {
 	currentEnv: string;
 	onImport: (nextEnv: string) => void;
 }
-
-const normalizeSecretName = (secretName: string) => {
-	const normalized = secretName
-		.replace(/[^a-zA-Z0-9]+/g, "_")
-		.replace(/^_+|_+$/g, "")
-		.toUpperCase();
-	return /^[0-9]/.test(normalized) ? `_${normalized}` : normalized || "SECRET";
-};
 
 const parseEnvKeys = (env: string) => {
 	const keys = new Set<string>();
@@ -112,19 +105,18 @@ export const VaultImportDialog = ({
 
 	const existingKeys = useMemo(() => parseEnvKeys(currentEnv), [currentEnv]);
 
-	const rows = useMemo(
-		() =>
-			(secretNames ?? []).map((secretName) => {
-				const defaultKey = normalizeSecretName(secretName);
-				const key = keyOverrides[secretName] ?? defaultKey;
-				return {
-					secretName,
-					key,
-					conflict: existingKeys.has(key),
-				};
-			}),
-		[secretNames, keyOverrides, existingKeys],
-	);
+	const rows = useMemo(() => {
+		const names = secretNames ?? [];
+		const defaults = importedVariableNames(names, activeProvider?.providerType);
+		return names.map((secretName, index) => {
+			const key = keyOverrides[secretName] ?? defaults[index] ?? secretName;
+			return {
+				secretName,
+				key,
+				conflict: existingKeys.has(key),
+			};
+		});
+	}, [secretNames, keyOverrides, existingKeys, activeProvider?.providerType]);
 
 	const resetState = () => {
 		setSelected(new Set());
