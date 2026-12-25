@@ -18,7 +18,11 @@ import { infisicalClient } from "./infisical";
 import { phaseClient } from "./phase";
 import { resyncClient } from "./resync";
 import { scalewayClient } from "./scaleway";
-import type { VaultClient, VaultCredentialInfo } from "./types";
+import type {
+	VaultClient,
+	VaultCredentialInfo,
+	VaultReadObserver,
+} from "./types";
 
 export { getVaultResolutionMessage, VaultResolutionError } from "./errors";
 
@@ -142,6 +146,7 @@ export const vaultRefKey = (ref: VaultRef) => refKey(ref.provider, ref.ref);
 export const resolveVaultRefValues = async (
 	refs: VaultRef[],
 	scope: VaultResolutionScope,
+	options: Pick<VaultReadObserver, "waitForOutage"> = {},
 ): Promise<Map<string, string>> => {
 	const refsByProvider = new Map<string, Set<string>>();
 	for (const { provider: providerName, ref } of refs) {
@@ -182,6 +187,7 @@ export const resolveVaultRefValues = async (
 			let credential: VaultCredentialInfo | undefined;
 			try {
 				values = await client.getSecrets(provider.config, [...refs], {
+					...options,
 					onCredential: (info) => {
 						credential = info;
 					},

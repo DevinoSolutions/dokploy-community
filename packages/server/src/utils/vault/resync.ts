@@ -3,6 +3,7 @@ import { decryptValue } from "@dokploy/server/lib/encryption";
 import { trimTrailingSlashes } from "@dokploy/server/utils/integrations/base-url";
 import type { z } from "zod";
 import { hashicorpClient } from "./hashicorp";
+import { createOutageFetch } from "./resync-outage";
 import {
 	parseResyncReference,
 	resyncMount,
@@ -11,6 +12,7 @@ import {
 import {
 	type VaultClient,
 	type VaultCredentialInfo,
+	type VaultFetch,
 	vaultFetch,
 } from "./types";
 
@@ -40,13 +42,14 @@ const NO_REDIRECTS = "manual" as const;
 // reads and listing); this client derives the namespace and mount from
 // Resync's ids, checks that the token is a Resync server token, and rewrites
 // the errors so they name Resync.
-const toOpenBaoConfig = (config: ResyncConfig) => ({
+const toOpenBaoConfig = (config: ResyncConfig, fetch?: VaultFetch) => ({
 	providerType: "hashicorp" as const,
 	url: config.url,
 	token: plainToken(config),
 	namespace: resyncNamespace(config.organizationId),
 	mount: resyncMount(config.projectId),
 	redirect: NO_REDIRECTS,
+	fetch,
 });
 
 const HASHICORP_PREFIX = "HashiCorp Vault: ";
@@ -220,11 +223,12 @@ export const checkResyncServerToken = (
 /** lookup-self in the organization's namespace, then the server-token check. */
 export const inspectResyncToken = async (
 	config: ResyncConfig,
+	fetch: VaultFetch = vaultFetch,
 ): Promise<ResyncServerToken> => {
 	const openBao = toOpenBaoConfig(config);
 	let response: Response;
 	try {
-		response = await vaultFetch(
+		response = await fetch(
 			`${trimTrailingSlashes(config.url)}/v1/auth/token/lookup-self`,
 			{
 				headers: {
@@ -264,7 +268,13 @@ export const resyncClient: VaultClient<ResyncConfig> = {
 
 		// Each read starts with lookup-self: the token must still be a server
 		// token, and its expiry is reported back so Dokploy can show it.
-		const token = await inspectResyncToken(config);
+		// Only this path waits out an outage: it is the deploy. A person who saves
+		// or tests the provider, or opens the picker, gets the answer at once.
+		const fetch =
+			observer?.waitForOutage === false
+				? vaultFetch
+				: createOutageFetch(engineHost(config.url));
+		const token = await inspectResyncToken(config, fetch);
 		observer?.onCredential?.(token);
 		const elsewhere = parsed.find((p) => p.env !== token.environment);
 		if (elsewhere) {
@@ -276,7 +286,7 @@ export const resyncClient: VaultClient<ResyncConfig> = {
 		let values: Record<string, string>;
 		try {
 			values = await hashicorpClient.getSecrets(
-				toOpenBaoConfig(config),
+				toOpenBaoConfig(config, fetch),
 				parsed.map((p) => p.openBaoRef),
 			);
 		} catch (error) {

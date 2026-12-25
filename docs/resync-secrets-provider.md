@@ -88,6 +88,24 @@ Dokploy reads Resync only at deploy, so a changed value reaches a service on
 its next deploy. Resync server tokens last 30 days: create a new one in Resync,
 update the provider, then revoke the old one there.
 
+### When Resync does not answer
+
+While Resync is updated, its address does not answer for some seconds. A deploy
+waits that out (`packages/server/src/utils/vault/resync-outage.ts`): a read is
+sent again after 1, 2, 4 and then every 8 seconds, for about a minute over all
+reads of the deploy together. After that the deploy fails with an error that
+names Resync and the last answer; it never goes on with a missing value.
+
+- Sent again: a connection that is refused, dropped (halfway through an answer
+  too) or times out; 502, 503, 504 and 421; and the 404 of the proxy in front
+  of Resync, the plain text `404 page not found` (every 404 of the engine is
+  JSON). A sealed engine's 503 counts: it has just started and unseals itself.
+- Never sent again: 401, 403, the engine's own 404, a 503 that says the
+  organization is locked (it is being deleted), every other status, a redirect,
+  a certificate that does not check out.
+- Saving or testing the provider, the secret picker and the check behind
+  "redeploy when a secret changes" do not wait: they answer at once.
+
 ## Tests
 
 `apps/dokploy/__test__/env/vault-resync.test.ts`: the reference grammar and its
@@ -101,4 +119,5 @@ redirect. `apps/dokploy/__test__/env/vault-resync-network.test.ts` runs the
 client against real local HTTP servers with Node's own fetch: a 302/307/308 to
 another origin fails and that origin never sees a request, and a token with a
 line break, carriage return or NUL, or an Engine URL with a password, fails
-with an error that holds neither.
+with an error that holds neither. `vault-resync-outage.test.ts` takes a local engine
+away in every way above and brings it back, or not.

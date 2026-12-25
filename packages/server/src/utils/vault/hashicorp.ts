@@ -1,13 +1,16 @@
-import { trimTrailingSlashes } from "@dokploy/server/utils/integrations/base-url";
 import type { hashicorpVaultConfigSchema } from "@dokploy/server/db/schema";
+import { trimTrailingSlashes } from "@dokploy/server/utils/integrations/base-url";
 import type { z } from "zod";
-import { type VaultClient, vaultFetch } from "./types";
+import { type VaultClient, type VaultFetch, vaultFetch } from "./types";
 
 type HashicorpConfig = z.infer<typeof hashicorpVaultConfigSchema> & {
 	// Set only by the Resync client (utils/vault/resync.ts), never parsed from
 	// a form: "manual" turns a redirect into an error status instead of
 	// following it with X-Vault-Token to whatever host it names.
 	redirect?: RequestRedirect;
+	// Set only by the Resync client as well: its reads for a deploy wait out a
+	// short outage (utils/vault/resync-outage.ts).
+	fetch?: VaultFetch;
 };
 
 const parseRef = (ref: string) => {
@@ -45,7 +48,7 @@ const encodePath = (path: string) =>
 
 const readSecret = async (config: HashicorpConfig, path: string) => {
 	const url = `${baseUrl(config)}/v1/${encodeURIComponent(config.mount)}/data/${encodePath(path)}`;
-	const response = await vaultFetch(url, requestInit(config));
+	const response = await (config.fetch ?? vaultFetch)(url, requestInit(config));
 
 	if (!response.ok) {
 		throw new Error(

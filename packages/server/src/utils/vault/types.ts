@@ -9,6 +9,11 @@ export type VaultCredentialInfo = {
 export type VaultReadObserver = {
 	/** Called once per read with what the provider learned about its credential. */
 	onCredential?(info: VaultCredentialInfo): void;
+	/**
+	 * false: fail at once when the provider cannot be reached. For a check that
+	 * runs again by itself; a deploy leaves it out (only Resync waits).
+	 */
+	waitForOutage?: boolean;
 };
 
 export interface VaultClient<
@@ -30,9 +35,15 @@ export interface VaultClient<
 
 export const VAULT_REQUEST_TIMEOUT_MS = 15_000;
 
-export const vaultFetch = async (url: string, init: RequestInit = {}) => {
+export type VaultFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export const vaultFetch = async (
+	url: string,
+	init: RequestInit = {},
+	timeoutMs = VAULT_REQUEST_TIMEOUT_MS,
+) => {
 	return await fetch(url, {
 		...init,
-		signal: AbortSignal.timeout(VAULT_REQUEST_TIMEOUT_MS),
+		signal: AbortSignal.timeout(timeoutMs),
 	});
 };

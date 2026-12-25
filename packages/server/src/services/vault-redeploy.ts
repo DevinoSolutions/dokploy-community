@@ -359,7 +359,11 @@ export const checkServiceVaultRedeploy = async (
 
 	let values: Map<string, string>;
 	try {
-		values = await resolveVaultRefValues(allRefs, vaultScopeOf(candidate));
+		// The next check comes by itself in minutes, and the services are checked
+		// one after the other: never wait here for a provider that is away.
+		values = await resolveVaultRefValues(allRefs, vaultScopeOf(candidate), {
+			waitForOutage: false,
+		});
 	} catch (error) {
 		const message = resolutionErrorMessage(error);
 		console.error(
