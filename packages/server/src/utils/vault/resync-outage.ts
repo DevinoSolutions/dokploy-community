@@ -58,6 +58,14 @@ const unreachableStatus = (status: number, body: string): string | null => {
 		case 421:
 		case 502:
 		case 504:
+		// Cloudflare cannot reach the server behind it. Not 525 and 526: those are
+		// about its certificate, which no wait changes.
+		case 520:
+		case 521:
+		case 522:
+		case 523:
+		case 524:
+		case 530:
 			return `status ${status}`;
 		case 503: {
 			// The engine itself says 503 twice. Sealed: it has just started and

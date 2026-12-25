@@ -97,9 +97,10 @@ reads of the deploy together. After that the deploy fails with an error that
 names Resync and the last answer; it never goes on with a missing value.
 
 - Sent again: a connection that is refused, dropped (halfway through an answer
-  too) or times out; 502, 503, 504 and 421; and the 404 of the proxy in front
-  of Resync, the plain text `404 page not found` (every 404 of the engine is
-  JSON). A sealed engine's 503 counts: it has just started and unseals itself.
+  too) or times out; 502, 503, 504 and 421; 520 to 524 and 530, which
+  Cloudflare answers when it cannot reach Resync; and the 404 of the proxy in
+  front of Resync, the plain text `404 page not found` (every 404 of the engine
+  is JSON). A sealed engine's 503 counts: it has just started and unseals itself.
 - Never sent again: 401, 403, the engine's own 404, a 503 that says the
   organization is locked (it is being deleted), every other status, a redirect,
   a certificate that does not check out.

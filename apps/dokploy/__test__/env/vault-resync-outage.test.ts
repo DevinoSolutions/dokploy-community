@@ -122,6 +122,11 @@ const OUTAGES: [string, Handler, string][] = [
 	["503", answer(503, "text/html", "<html></html>"), "status 503"],
 	["504", answer(504, "text/plain", "Gateway Timeout"), "status 504"],
 	["421", answer(421, "text/plain", "Misdirected Request"), "status 421"],
+	...[520, 521, 522, 523, 524, 530].map((status): [string, Handler, string] => [
+		`Cloudflare's ${status}`,
+		answer(status, "text/html", "<html>error</html>"),
+		`status ${status}`,
+	]),
 	["the proxy's 404", proxy404, "status 404 from the proxy in front of it"],
 	["a sealed engine", sealed, "status 503, the engine is sealed"],
 	["a dropped connection", drop, "the connection was dropped"],
@@ -195,6 +200,7 @@ describe("what is never waited for", () => {
 		["403", 403, JSON_TYPE, '{"errors":["permission denied"]}'],
 		["the engine's 404", 404, JSON_TYPE, '{"errors":[]}'],
 		["a page's 404", 404, "text/html", "<html>404 page not found</html>"],
+		["Cloudflare's 525, a certificate", 525, "text/html", "<html></html>"],
 		["500", 500, JSON_TYPE, '{"errors":["internal error"]}'],
 		["429", 429, JSON_TYPE, '{"errors":["rate limit"]}'],
 		[
