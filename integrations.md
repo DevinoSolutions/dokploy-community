@@ -145,7 +145,7 @@ Dokploy finds out by asking Snapvisor itself (outbound, every few minutes), so i
 3. Assign the provider to a project, then use its secrets as references in the environment variables of a service. [The provider's page](https://github.com/DevinoSolutions/dokploy-community/blob/canary/docs/resync-secrets-provider.md) shows how a reference is written.
 
 - A token reads one environment only and lasts 30 days. The card shows when it expires.
-- A changed value reaches a service on its next deploy, or by itself when the service has **Redeploy when a vault secret changes** switched on.
+- A changed value reaches a service on its next deploy, or by itself when the service has **Redeploy on vault change** switched on.
 
 ## Sendly and Notifly: notification providers
 
