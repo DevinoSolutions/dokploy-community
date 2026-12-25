@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { ShowDoDomain } from "./dodomain/show-dodomain";
 import { INTEGRATION_LEARN_MORE_URLS } from "./integration-links";
+import { ShowResync } from "./resync/show-resync";
 import { ShowSnapvisor } from "./snapvisor/show-snapvisor";
 import { ShowUptimely } from "./uptimely/show-uptimely";
 
@@ -24,6 +25,7 @@ const INTEGRATION_CARDS: { id: string; Card: ComponentType }[] = [
 	{ id: "uptimely", Card: ShowUptimely },
 	{ id: "dodomain", Card: ShowDoDomain },
 	{ id: "snapvisor", Card: ShowSnapvisor },
+	{ id: "resync", Card: ShowResync },
 ];
 
 export const IntegrationsPage = () => {

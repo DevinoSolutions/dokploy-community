@@ -1,6 +1,6 @@
 ---
 title: "Dokploy Integrations Guide"
-description: "Connect Uptimely monitoring, Snapvisor visual testing, DoDomain domain DNS verification, and Sendly and Notifly notifications in Dokploy Community Edition."
+description: "Connect Uptimely monitoring, Snapvisor visual testing, DoDomain DNS verification, Resync secrets, Sendly and Notifly in Dokploy Community Edition."
 permalink: /integrations/
 ---
 
@@ -13,10 +13,11 @@ permalink: /integrations/
 | [Uptimely](#uptimely-uptime-ssl-and-domain-monitoring) | External uptime, SSL certificate and domain monitors for each service | Settings → Integrations |
 | [Snapvisor](#snapvisor-visual-testing-on-preview-deployments) | Visual-diff review status on preview deployments | Settings → Integrations |
 | [DoDomain](#dodomain-custom-domain-connect-and-dns-verification) | Hosted flow for domain owners to connect DNS, with verification | Settings → Integrations |
+| [Resync](#resync-secrets-for-your-services) | Secrets read at deploy, only references in Dokploy | Settings → Secrets |
 | [Sendly](#sendly-and-notifly-notification-providers) | Notification emails | Settings → Notifications |
 | [Notifly](#sendly-and-notifly-notification-providers) | Notification workflows | Settings → Notifications |
 
-The Integrations page (`/dashboard/settings/integrations`) shows cards for Uptimely, DoDomain and Snapvisor. Each organization has one connection per product, so connecting again opens an edit instead. Secrets are write-only: after you save a key or token, Dokploy only shows its last four characters, and leaving the field blank while editing keeps the stored value. Every connect dialog has a **Test connection** button, so you can check the credentials before saving.
+The Integrations page (`/dashboard/settings/integrations`) shows cards for Uptimely, DoDomain, Snapvisor and Resync. Each organization has one connection per product, so connecting again opens an edit instead; Resync has one per environment. Secrets are write-only: after you save a key or token, Dokploy only shows its last four characters, and leaving the field blank while editing keeps the stored value. Every connect dialog has a **Test connection** button, so you can check the credentials before saving.
 
 ## Uptimely: uptime, SSL and domain monitoring
 
@@ -134,6 +135,17 @@ Dokploy finds out by asking Snapvisor itself (outbound, every few minutes), so i
 - Connect links created before this polling existed carry no stored session token, so Dokploy cannot run the live DNS check for them; it still finds the connection once the owner finishes the flow. Send a new link to get the full polling behavior.
 - A DNS verification failure is sent to the notification providers that are subscribed to deploy failures.
 - Disconnecting removes the stored secret key and deletes the webhook endpoint from DoDomain. Domains keep their current verification state.
+
+## Resync: secrets for your services
+
+[Resync](https://resyncsecrets.com) keeps the secrets of your apps. Your services hold only references, and Dokploy reads the values from Resync at each deploy. The Resync card on the Integrations page lists your connections; you add and edit them in Settings → Secrets.
+
+1. In Resync, open the environment, add your server under **Servers** and create a token. Resync shows it once, with the values to copy.
+2. In Dokploy, open Settings → Secrets, add a provider and choose **Resync**. Fill in the values and press **Test connection**. Add one provider per environment.
+3. Assign the provider to a project, then use its secrets as references in the environment variables of a service. [The provider's page](https://github.com/DevinoSolutions/dokploy-community/blob/canary/docs/resync-secrets-provider.md) shows how a reference is written.
+
+- A token reads one environment only and lasts 30 days. The card shows when it expires.
+- A changed value reaches a service on its next deploy, or by itself when the service has **Redeploy when a vault secret changes** switched on.
 
 ## Sendly and Notifly: notification providers
 
