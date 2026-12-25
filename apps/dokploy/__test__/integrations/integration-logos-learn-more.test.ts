@@ -149,7 +149,7 @@ describe("integration Learn more targets", () => {
 		);
 	});
 
-	it.each(["snapvisor", "dodomain", "sendly", "notifly"] as const)(
+	it.each(["snapvisor", "dodomain", "resync", "sendly", "notifly"] as const)(
 		"points %s at an existing heading of the public integrations guide",
 		(product) => {
 			const url = INTEGRATION_LEARN_MORE_URLS[product];
@@ -196,6 +196,10 @@ describe("integration Learn more targets", () => {
 		[
 			"components/dashboard/settings/integrations/dodomain/show-dodomain.tsx",
 			["dodomain"],
+		],
+		[
+			"components/dashboard/settings/integrations/resync/resync-card.tsx",
+			["resync"],
 		],
 		[
 			"components/dashboard/settings/integrations/integrations-page.tsx",

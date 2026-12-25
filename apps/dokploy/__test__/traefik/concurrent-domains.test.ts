@@ -38,7 +38,10 @@ const runOnFakeHost = (command: string, stdin?: string) =>
 				);
 			}
 		});
-		child.stdin.end(stdin ?? "");
+		// Nothing to send: only close. Even an empty write fails with EPIPE when
+		// a command that never reads its input has already finished.
+		if (stdin === undefined) child.stdin.end();
+		else child.stdin.end(stdin);
 	});
 
 vi.mock("@dokploy/server/utils/process/execAsync", async (importOriginal) => {
